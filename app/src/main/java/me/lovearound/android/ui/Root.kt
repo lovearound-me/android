@@ -20,7 +20,9 @@ import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
@@ -44,6 +46,19 @@ import me.lovearound.android.tr
 fun Root(model: AppModel, askNotifications: () -> Unit) {
     Box(Modifier.fillMaxSize().background(C.paper)) {
         if (model.signedIn) MainTabs(model, askNotifications) else SignInScreen(model)
+        model.toyGone?.let { gone ->
+            AlertDialog({ model.toyGone = null }, containerColor = C.paper,
+                title = { Text(tr("«{name}» отключено", "name" to gone.name)) },
+                text = {
+                    Text(when {
+                        gone.heard -> tr("Игрушка всё забыла. Осталось убрать её в настройках телефона → Bluetooth: сами мы этого сделать не можем.")
+                        gone.unpaired -> tr("Игрушки не было рядом, и она ещё помнит этот телефон. Сбрось её (как — в её инструкции).")
+                        else -> tr("Игрушки не было рядом, и она ещё помнит этот телефон. Сбрось её (как — в её инструкции).") + " " +
+                            tr("И убери её в настройках телефона → Bluetooth.")
+                    })
+                },
+                confirmButton = { TextButton({ model.toyGone = null }) { Text(tr("Понятно"), color = C.link) } })
+        }
         model.outgoing?.let { out -> Box(Modifier.zIndex(3f)) { SendGlow(out) } }
         // One at a time: what the app is for, then why it asks about notifications.
         if (model.howItWorks) {
@@ -56,6 +71,25 @@ fun Root(model: AppModel, askNotifications: () -> Unit) {
         AnimatedVisibility(model.incoming, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.zIndex(5f)) {
             SignalOverlay(Palette.color(model.myColor), model.signalSeed) { model.dismissSignal() }
         }
+        // «Посмотреть на примере»: a made-up account over this one.
+        model.sample?.let { sample -> Box(Modifier.zIndex(6f)) { SampleScreen(sample) { model.closeSample() } } }
+    }
+}
+
+/** The line that comes up from the bottom for a moment: «Сердечко ушло на устройство». */
+@Composable
+fun ToastHost(model: AppModel, modifier: Modifier = Modifier) {
+    AnimatedVisibility(model.toast != null, enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it }, modifier = modifier) {
+        model.toast?.let { toast ->
+            Text(toast.text, color = if (toast.failed) C.danger else C.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .shadow(14.dp, RoundedCornerShape(50))
+                    .clip(RoundedCornerShape(50))
+                    .background(C.paper)
+                    .border(1.dp, C.ink.copy(alpha = 0.12f), RoundedCornerShape(50))
+                    .padding(horizontal = 18.dp, vertical = 12.dp))
+        }
     }
 }
 
@@ -65,6 +99,7 @@ private fun MainTabs(model: AppModel, askNotifications: () -> Unit) {
     model.adding?.let { AddContactScreen(model, it); return }
     model.editing?.let { ContactEditor(model, it); return }
     model.pairing?.let { PairScreen(model, it); return }
+    model.connecting?.let { ConnectScreen(model, it); return }
     if (model.choosingClose) { ChooseCloseScreen(model); return }
 
     Scaffold(
@@ -75,7 +110,7 @@ private fun MainTabs(model: AppModel, askNotifications: () -> Unit) {
                 for ((tab, icon, title) in listOf(
                     Triple(AppModel.Tab.Hearts, Icons.Filled.Favorite, tr("Сердечки")),
                     Triple(AppModel.Tab.Book, Icons.AutoMirrored.Filled.MenuBook, tr("Книга")),
-                    Triple(AppModel.Tab.Toys, Icons.Filled.Lightbulb, tr("Игрушки")),
+                    Triple(AppModel.Tab.Toys, Icons.Filled.Lightbulb, tr("Устройства")),
                     Triple(AppModel.Tab.Settings, Icons.Filled.Tune, tr("Настройки")),
                 )) {
                     NavigationBarItem(model.tab == tab, { model.tab = tab }, icon = { Icon(icon, null) },
@@ -94,19 +129,7 @@ private fun MainTabs(model: AppModel, askNotifications: () -> Unit) {
                 AppModel.Tab.Toys -> ToysScreen(model)
                 AppModel.Tab.Settings -> SettingsScreen(model, askNotifications)
             }
-            AnimatedVisibility(model.toast != null, enter = fadeIn() + slideInVertically { it }, exit = fadeOut() + slideOutVertically { it },
-                modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 24.dp, end = 24.dp)) {
-                model.toast?.let { toast ->
-                    Text(toast.text, color = if (toast.failed) C.danger else C.ink, fontSize = 15.sp, fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .shadow(14.dp, RoundedCornerShape(50))
-                            .clip(RoundedCornerShape(50))
-                            .background(C.paper)
-                            .border(1.dp, C.ink.copy(alpha = 0.12f), RoundedCornerShape(50))
-                            .padding(horizontal = 18.dp, vertical = 12.dp))
-                }
-            }
+            ToastHost(model, Modifier.align(Alignment.BottomCenter).padding(bottom = 24.dp, start = 24.dp, end = 24.dp))
         }
     }
 }

@@ -13,7 +13,7 @@ Russian, copied from the iPhone app's `i18n/`).
 ## The phone app (`app/`)
 
 Kotlin and Jetpack Compose, one activity, package `me.lovearound.android`,
-Android 9 and newer.
+Android 8 and newer.
 
 - **Sign in**: Google through Credential Manager (Google's account chooser
   over the app, its ID token traded for a Firebase session), email and a
@@ -27,8 +27,24 @@ Android 9 and newer.
   circles three to a row, «＋», «Вся книга». A tap sends.
 - **«Книга»**: «Рядом» in its order («Порядок»: drag by the handle), the
   others, search; a person's card; adding by a Love ID link.
-- **«Игрушки»**: the account's devices, pairing by six digits, a board of
-  one's own with its token, a device's card.
+- **«Устройства»**: the account's devices and their cards. A device that
+  says what it is made of (device protocol v1, lovearound.me/docs/devices)
+  gets a row per part (light, sound, vibration, motion, a switch, a screen,
+  a button) with its settings, «Кто в списке» and «Проверить»
+  (`DeviceParts.kt`, `DeviceModel.kt`, `ui/Parts.kt`). «Подключить
+  устройство» (`ui/Connect.kt`): nearby over Bluetooth, by six digits, or a
+  board of one's own with its token.
+- **Setup over Bluetooth** (`BoardLink.kt`): Espressif's Wi-Fi provisioning
+  library (BLE, Security 2) with the protocol's two endpoints. The board
+  says what it is, joins Wi-Fi with a password that goes straight to it,
+  and only then is made on the server and handed its token.
+- **Bluetooth-only toys** (`ToyCenter.kt`): the phone bonds with the toy
+  and talks to the server for it: its settings, its button, its battery.
+  The link comes back by itself while the app's process lives; a heart that
+  comes with the app closed wakes it (`Messaging`), and it connects and
+  writes the heart in the seconds Android gives a message. Android 12 and
+  newer ask for Bluetooth; older ones tie a Bluetooth search to the
+  location permission, which the app never reads.
 - **«Настройки»**: account, who can reach this phone (anyone, quiet hours),
   the glow's color, the notification's look, receiving here, pause.
 - **Hearts in**: the server's WebSocket while the app is in front; Firebase
@@ -66,6 +82,12 @@ offers «Близкие» for the home screen with `--ez pinWidget true`.
 `Demo.kt`, `WatchDemo.kt`); a debug phone build also takes `--es token
 <Firebase ID token>` to sign in for an hour (`tools/test-id-token.py anna`
 in the lovearound folder).
+
+«Посмотреть на примере» (under the nearby search) opens the whole app on a
+made-up account with a made-up board and toy, to walk the «Устройства»
+screens without hardware. It is in debug builds and in release builds made
+with `SAMPLE=1`, which the `release` workflow sets unless its `sample`
+input is switched off: off for a build meant for everyone.
 
 `shared/` holds what both apps compile in: the texts
 (`shared/src/main/assets/i18n`, keyed by the Russian, new ones added with

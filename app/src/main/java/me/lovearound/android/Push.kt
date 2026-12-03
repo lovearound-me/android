@@ -8,6 +8,8 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
@@ -16,6 +18,8 @@ import com.google.firebase.FirebaseOptions
 import com.google.firebase.messaging.FirebaseMessaging
 import com.google.firebase.messaging.FirebaseMessagingService
 import com.google.firebase.messaging.RemoteMessage
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 /**
  * Notifications: Android's permission, this phone's Firebase Cloud Messaging
@@ -127,6 +131,24 @@ class Messaging : FirebaseMessagingService() {
             model.scope.launchMain { model.receive() }
         } else {
             Push.notify(this)
+            heartForToys()
         }
+    }
+
+    /**
+     * The app is not in front, or not running at all: a Bluetooth-only toy
+     * of this phone's still gets its heart. Android has nothing that passes
+     * a notification on to a toy by itself, so the app connects and writes
+     * the event here, in the few seconds Android gives a message.
+     */
+    private fun heartForToys() {
+        if (!ToyCenter.hasToys(this)) return
+        val done = CountDownLatch(1)
+        Handler(Looper.getMainLooper()).post {
+            val model = LoveAround.model ?: AppModel(applicationContext, null).also { LoveAround.model = it }
+            model.heartForToysBehind(wait = 7000) { done.countDown() }
+        }
+        // Android may stop the app once this returns.
+        done.await(9, TimeUnit.SECONDS)
     }
 }

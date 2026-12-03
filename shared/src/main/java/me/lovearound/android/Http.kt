@@ -6,13 +6,15 @@ import java.util.concurrent.TimeUnit
 
 /** What the server or the network said no with. */
 sealed class ApiError : Exception() {
-    data class Status(val code: Int, val error: String) : ApiError()
+    /** `reason` is the server's `code`, for programs: "offline", "too_many", "no_about". */
+    data class Status(val code: Int, val error: String, val reason: String = "") : ApiError()
     data object Network : ApiError()
 
     /** A 13th close person: «Рядом» holds 12. */
     val tooManyClose: Boolean get() = this is Status && code == 409 && error == "too many close"
 
     val status: Int get() = (this as? Status)?.code ?: 0
+    val kind: String get() = (this as? Status)?.reason ?: ""
 
     override val message: String
         get() {

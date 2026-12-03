@@ -25,7 +25,11 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
+import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Group
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
@@ -60,7 +64,10 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -73,19 +80,28 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.lovearound.android.ApiError
 import me.lovearound.android.AppModel
+import me.lovearound.android.Catalog
 import me.lovearound.android.Config
 import me.lovearound.android.Device
 import me.lovearound.android.DeviceChange
 import me.lovearound.android.PairingCard
 import me.lovearound.android.QuietHours
+import me.lovearound.android.bluetoothSetup
+import me.lovearound.android.known
+import me.lovearound.android.preview
+import me.lovearound.android.shownParts
+import me.lovearound.android.throughPhone
+import me.lovearound.android.title
+import me.lovearound.android.wifiName
 import me.lovearound.android.tr
 import java.time.Instant
 import java.time.ZoneId
 
 /**
- * The person's own devices: a watch, a lamp, a board. A device joins by the
- * six digits on its screen, or a board by its token. Pages open on top, by
- * path: "<id>", "<id>/who", "<id>/does", "<id>/name", "new-board".
+ * The person's own devices: a watch, a lamp, a board, a toy. A device joins
+ * through «Подключить устройство» (Connect.kt). Pages open on top, by path:
+ * "<id>", "<id>/who", "<id>/does", "<id>/name", "<id>/book",
+ * "<id>/part/<part id>", "new-board".
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -97,6 +113,8 @@ fun ToysScreen(model: AppModel) {
         val id = element.substringBefore("/")
         when {
             element == "new-board" -> BoardPage(model, back)
+            "/part/" in element -> PartPage(model, id, element.substringAfter("/part/"), back)
+            element.endsWith("/book") -> DeviceBookPage(model, id, back)
             element.endsWith("/who") -> DeviceWhoPage(model, id, back)
             element.endsWith("/does") -> DeviceDoesPage(model, id, back)
             element.endsWith("/name") -> DeviceNamePage(model, id, back)
@@ -111,8 +129,8 @@ fun ToysScreen(model: AppModel) {
     PullToRefreshBox(refreshing, onRefresh = { scope.launch { refreshing = true; model.loadDevices(); refreshing = false } },
         modifier = Modifier.fillMaxSize().background(C.paper)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Text(tr("Игрушки"), color = C.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-            Text(tr("Игрушка, лампа или своя плата, которая светится, когда о тебе думают, или отправляет сердечко по кнопке."),
+            Text(tr("Устройства"), color = C.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
+            Text(tr("Лампа или своя плата, которая светится, когда о тебе думают, или отправляет сердечко по кнопке."),
                 color = C.muted, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
             Group(header = tr("Устройства")) {
                 when {
@@ -124,25 +142,24 @@ fun ToysScreen(model: AppModel) {
                     if (i > 0) RowDivider()
                     GroupRow(onClick = { model.toysPath = model.toysPath + device.id }) {
                         Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.well), contentAlignment = Alignment.Center) {
-                            Icon(deviceIcon(device.kind), null, tint = C.ink, modifier = Modifier.size(22.dp))
+                            Icon(if (device.about == null) deviceIcon(device.kind) else Icons.Filled.FavoriteBorder, null, tint = C.ink, modifier = Modifier.size(22.dp))
                         }
                         Spacer(Modifier.width(14.dp))
                         Column(Modifier.weight(1f)) {
                             Text(device.name, color = C.ink, fontSize = 17.sp)
-                            Text(doesLine(device) + seen(device), color = C.muted, fontSize = 13.sp)
+                            Text(doesLine(device) + when {
+                                device.throughPhone -> " · " + tr("через телефон")
+                                device.online == true -> " · " + tr("в сети")
+                                else -> seen(device)
+                            }, color = C.muted, fontSize = 13.sp)
                         }
                     }
                 }
             }
-            Group(footer = tr("Код на шесть цифр показывают часы и лампы. Своей плате нужен токен: его вставляют в прошивку.")) {
-                GroupRow(onClick = { model.pairing = "" }) {
-                    Icon(Icons.Filled.Pin, null, tint = C.link); Spacer(Modifier.width(12.dp))
-                    Text(tr("Подключить по коду"), color = C.link, fontSize = 16.sp)
-                }
-                RowDivider()
-                GroupRow(onClick = { model.toysPath = model.toysPath + "new-board" }) {
-                    Icon(Icons.Filled.Memory, null, tint = C.link); Spacer(Modifier.width(12.dp))
-                    Text(tr("Своя плата"), color = C.link, fontSize = 16.sp)
+            Group(footer = tr("Рядом по Bluetooth, по коду на шесть цифр или своя плата с токеном.")) {
+                GroupRow(onClick = { model.connecting = AppModel.Connecting() }) {
+                    Icon(Icons.Filled.AddCircle, null, tint = C.link); Spacer(Modifier.width(12.dp))
+                    Text(tr("Подключить устройство"), color = C.link, fontSize = 16.sp)
                 }
             }
             Group {
@@ -166,7 +183,6 @@ fun kindName(kind: String?): String = when (kind) {
     "watch" -> tr("Часы")
     "lamp" -> tr("Лампа")
     "custom" -> tr("Своя плата")
-    "toy" -> tr("Игрушка")
     else -> tr("Устройство")
 }
 
@@ -192,13 +208,46 @@ fun doesLine(device: Device): String = when {
     else -> tr("Ничего не делает")
 }
 
-/** A device's card: who can reach it, what it does, its name; a board's new token; disconnecting. */
+/**
+ * «● В сети · heart-ring 2.1.0 · по Wi-Fi · батарея 80%» for a device that
+ * says what it is; the kind and when it was last seen for the others.
+ */
+@Composable
+private fun StatusLine(model: AppModel, device: Device) {
+    if (device.about == null && !device.bluetoothSetup) {
+        Text(kindName(device.kind) + seen(device), color = C.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        return
+    }
+    val rest = mutableListOf<String>()
+    val lead: Pair<String, Color>
+    if (device.throughPhone) {
+        lead = if (device.id in model.toys.near) "● " + tr("Рядом с телефоном") to C.ok else tr("Не рядом") to C.muted
+        rest += if (model.toys.isMine(device.id)) tr("через этот телефон") else tr("через другой телефон")
+    } else {
+        lead = if (device.online == true) "● " + tr("В сети") to C.ok else tr("Не в сети") to C.muted
+        device.about?.modelLine?.takeIf { it.isNotEmpty() }?.let { rest += it }
+        rest += tr("по Wi-Fi")
+    }
+    device.battery?.let { rest += tr("батарея {n}%", "n" to it.toString()) }
+    Text(buildAnnotatedString {
+        withStyle(SpanStyle(color = lead.second)) { append(lead.first) }
+        withStyle(SpanStyle(color = C.muted)) { append(" · " + rest.joinToString(" · ")) }
+    }, fontSize = 14.sp, textAlign = TextAlign.Center)
+}
+
+/**
+ * A device's card: a row per part it says it is made of (protocol v1,
+ * DeviceParts.kt), who can reach it, what it does, its name; its link;
+ * «Проверить»; a board's new token; disconnecting. Each row opens a page of
+ * its own. A device that said nothing about itself keeps the plain card.
+ */
 @Composable
 private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
     val scope = rememberCoroutineScope()
     val device = model.devices.firstOrNull { it.id == id }
     var confirmingToken by remember { mutableStateOf(false) }
     var removing by remember { mutableStateOf(false) }
+    var rebinding by remember { mutableStateOf(false) }
     var token by remember { mutableStateOf<String?>(null) }
     Column(Modifier.fillMaxSize().background(C.paper)) {
         PageBar("", back)
@@ -213,18 +262,67 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                 Box(Modifier.size(76.dp).clip(CircleShape).background(C.heartSoft), contentAlignment = Alignment.Center) {
-                    Icon(deviceIcon(device.kind), null, tint = C.heart, modifier = Modifier.size(36.dp))
+                    Icon(if (device.about == null) deviceIcon(device.kind) else Icons.Filled.Favorite, null, tint = C.heart, modifier = Modifier.size(36.dp))
                 }
                 Spacer(Modifier.height(8.dp))
                 Text(device.name, color = C.ink, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
-                Text(kindName(device.kind) + seen(device), color = C.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+                StatusLine(model, device)
             }
-            Group {
-                SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), reachLine(device), { model.toysPath = model.toysPath + "$id/who" })
+            val about = device.about
+            if (about != null && about.shownParts.isNotEmpty()) {
+                Group(header = tr("Как встречает сердечко")) {
+                    about.shownParts.forEachIndexed { i, part ->
+                        if (i > 0) RowDivider()
+                        val kind = part.known
+                        SettingsRow(kind?.icon ?: Icons.Filled.Settings, kind?.tint ?: C.muted, about.title(part), Catalog.summary(part, device, model.contacts),
+                            { model.toysPath = model.toysPath + "$id/part/${part.id}" })
+                    }
+                }
+            }
+            Group(header = if (about != null) tr("Кто и когда") else null,
+                footer = when {
+                    device.throughPhone -> tr("Игрушка получает то же, что уведомления этого телефона: тихие часы и «кому-нибудь на свете» меняются в настройках приложения.")
+                    about == null -> tr("Устройство не рассказало, что в нём можно настроить")
+                    else -> null
+                }) {
+                if (device.throughPhone) {
+                    // The phone routes for a toy: nothing to set here.
+                    SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), tr("как у этого телефона"), {}, enabled = false, trailing = {})
+                } else {
+                    SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), reachLine(device), { model.toysPath = model.toysPath + "$id/who" })
+                }
+                if (about != null && device.may("send")) {
+                    RowDivider()
+                    SettingsRow(Icons.Filled.Group, C.indigo, tr("Кто в списке"), bookLine(device), { model.toysPath = model.toysPath + "$id/book" })
+                }
                 RowDivider()
                 SettingsRow(Icons.Filled.SwapHoriz, C.ok, tr("Что делает"), doesLine(device), { model.toysPath = model.toysPath + "$id/does" })
                 RowDivider()
                 SettingsRow(Icons.Filled.Edit, C.muted, tr("Название"), device.name, { model.toysPath = model.toysPath + "$id/name" })
+            }
+            if (device.bluetoothSetup) {
+                // «Связь»: a board's Wi-Fi and setting it up again; a toy's phone.
+                Group(header = tr("Связь")) {
+                    if (device.throughPhone) {
+                        GroupRow {
+                            Text("Bluetooth", color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                            Text(if (model.toys.isMine(device.id)) tr("этот телефон") else tr("другой телефон"), color = C.muted, fontSize = 16.sp)
+                        }
+                        RowDivider()
+                        GroupRow(onClick = { rebinding = true }) { Text(tr("Привязать к другому телефону…"), color = C.link, fontSize = 16.sp) }
+                    } else {
+                        model.wifiName(device.id)?.let { wifi ->
+                            GroupRow {
+                                Text("Wi-Fi", color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                                Text(wifi, color = C.muted, fontSize = 16.sp)
+                            }
+                            RowDivider()
+                        }
+                        GroupRow(onClick = { model.connecting = AppModel.Connecting(again = device) }) {
+                            Text(tr("Настроить заново по Bluetooth…"), color = C.link, fontSize = 16.sp)
+                        }
+                    }
+                }
             }
             if (!device.paired) {
                 Group(footer = tr("Токен показывают один раз. Потерялся — выпусти новый: старый перестанет работать сразу, и новый надо будет вставить в прошивку.")) {
@@ -234,9 +332,29 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                     }
                 }
             }
-            Group(footer = if (device.paired) tr("Вернуть его можно по коду с экрана устройства.") else null) {
+            if (about != null) {
+                Group(background = C.heartSoft) {
+                    GroupRow(onClick = { scope.launch { model.preview(device) } }) {
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Filled.Favorite, null, tint = C.link, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
+                            Text(tr("Проверить"), color = C.link, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+            }
+            Group(footer = when {
+                device.bluetoothSetup -> tr("Вернуть его можно через «Подключить устройство» → «Рядом, по Bluetooth».")
+                device.paired -> tr("Вернуть его можно по коду с экрана устройства.")
+                else -> null
+            }) {
                 GroupRow(onClick = { removing = true }) { Text(tr("Отключить"), color = C.danger, fontSize = 16.sp) }
             }
+        }
+        if (rebinding) {
+            AlertDialog({ rebinding = false }, containerColor = C.paper,
+                title = { Text(tr("Привязать к другому телефону")) },
+                text = { Text(tr("Игрушка дружит с одним телефоном. Отключи её здесь, зажми её кнопку на 3 секунды и подключи с другого телефона: «Подключить устройство» → «Рядом, по Bluetooth».")) },
+                confirmButton = { TextButton({ rebinding = false }) { Text(tr("Понятно"), color = C.link) } })
         }
         if (confirmingToken) {
             AlertDialog({ confirmingToken = false }, containerColor = C.paper,
@@ -410,9 +528,9 @@ private fun NewToken(title: String, token: String, note: String, done: () -> Uni
     }
 }
 
-/** A board of one's own: a name and what it does, then its token, shown once. */
+/** A board of one's own: a name and what it does, then its token, shown once. `done` once the token was seen. */
 @Composable
-private fun BoardPage(model: AppModel, back: () -> Unit) {
+fun BoardPage(model: AppModel, back: () -> Unit, done: () -> Unit = back) {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf(if (model.demo != null) me.lovearound.android.Demo.devices[1].name else "") }
     var receives by remember { mutableStateOf(true) }
@@ -445,7 +563,7 @@ private fun BoardPage(model: AppModel, back: () -> Unit) {
         val shown = token
         if (shown != null) {
             NewToken(tr("«{name}» подключено", "name" to name), shown,
-                tr("Это токен устройства. Мы покажем его только сейчас: скопируй и вставь в прошивку. С ним можно отправлять сердечки от твоего имени, так что никому не показывай."), back)
+                tr("Это токен устройства. Мы покажем его только сейчас: скопируй и вставь в прошивку. С ним можно отправлять сердечки от твоего имени, так что никому не показывай."), done)
             return@Column
         }
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
@@ -463,18 +581,21 @@ private fun BoardPage(model: AppModel, back: () -> Unit) {
     }
 }
 
-/** «Подключить по коду»: the six digits a watch or a lamp shows. The device gets its token from the server. */
+/**
+ * «Подключить по коду»: the six digits a watch or a lamp shows. The device
+ * gets its token from the server. Inside «Подключить устройство», `dismiss`
+ * goes a step back and `done` closes the whole of it.
+ */
 @Composable
-fun PairScreen(model: AppModel, initial: String) {
+fun PairScreen(model: AppModel, initial: String, dismiss: () -> Unit = { model.pairing = null }, done: () -> Unit = dismiss) {
     val scope = rememberCoroutineScope()
     var code by remember { mutableStateOf(initial) }
     var card by remember { mutableStateOf<PairingCard?>(null) }
     var looking by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
-    var done by remember { mutableStateOf<String?>(null) }
+    var paired by remember { mutableStateOf<String?>(null) }
     val focus = remember { FocusRequester() }
-    val dismiss = { model.pairing = null }
     androidx.activity.compose.BackHandler(onBack = dismiss)
 
     fun message(e: Exception): String = when ((e as? ApiError)?.status) {
@@ -514,7 +635,7 @@ fun PairScreen(model: AppModel, initial: String) {
     Column(Modifier.fillMaxSize().background(C.paper).imePadding()) {
         PageBar(tr("Подключить устройство"), dismiss)
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            val finished = done
+            val finished = paired
             if (finished != null) {
                 Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -522,7 +643,7 @@ fun PairScreen(model: AppModel, initial: String) {
                     Text(tr("Подключено"), color = C.ink, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                     Text(tr("{name} теперь в твоём аккаунте.", "name" to finished), color = C.muted, textAlign = TextAlign.Center)
                 }
-                WideButton(tr("Готово"), dismiss)
+                WideButton(tr("Готово"), done)
                 return@Column
             }
             Group(header = tr("Код с экрана устройства"),
@@ -558,7 +679,7 @@ fun PairScreen(model: AppModel, initial: String) {
                         scope.launch {
                             try {
                                 model.confirmPairing(code)
-                                done = found.name
+                                paired = found.name
                             } catch (e: Exception) {
                                 problem = message(e)
                                 if ((e as? ApiError)?.status == 404) card = null

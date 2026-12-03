@@ -5,6 +5,11 @@ name: release
 # run's artifacts; uploading to Play is done by hand for now.
 on:
   workflow_dispatch:
+    inputs:
+      sample:
+        description: "«Посмотреть на примере» (a made-up board and toy): on for testers, off for a build for everyone"
+        type: boolean
+        default: true
 
 jobs:
   bundles:
@@ -32,6 +37,7 @@ jobs:
           UPLOAD_STORE_PASSWORD: ${{ secrets.UPLOAD_STORE_PASSWORD }}
           UPLOAD_KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
           UPLOAD_KEY_PASSWORD: ${{ secrets.UPLOAD_KEY_PASSWORD }}
+          SAMPLE: ${{ inputs.sample && '1' || '0' }}
         run: ./gradlew testDebugUnitTest :app:bundleRelease :wear:bundleRelease
       - run: rm -f "$RUNNER_TEMP/upload.jks"
         if: always()

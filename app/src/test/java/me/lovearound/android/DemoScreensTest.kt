@@ -43,7 +43,8 @@ class DemoScreensTest(private val lang: String, private val name: String) {
             .putExtra("demo", name).putExtra("lang", lang)
         ActivityScenario.launch<MainActivity>(intent).use {
             // The demo's own timers (a heart sent, one coming in) run on the main looper.
-            val wait = when (name) { "sent", "anyone" -> 2600L; "signal" -> 1500L; else -> 600L }
+            // The made-up search and the made-up board's networks take about a second.
+            val wait = when (name) { "sent", "anyone" -> 2600L; "signal", "nearby", "wifi" -> 1500L; else -> 600L }
             compose.mainClock.autoAdvance = false
             repeat((wait / 100).toInt()) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))

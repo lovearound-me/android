@@ -10,6 +10,11 @@ dependencyResolutionManagement {
     repositories {
         google()
         mavenCentral()
+        // Espressif's Wi-Fi provisioning library (setup of a board over
+        // Bluetooth) is published only here.
+        maven("https://jitpack.io") {
+            content { includeGroup("com.github.espressif") }
+        }
     }
 }
 rootProject.name = "LoveAround"

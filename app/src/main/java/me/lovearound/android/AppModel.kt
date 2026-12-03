@@ -13,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -39,13 +40,41 @@ import kotlin.random.Random
  * What the phone shows and does: the account, the book, the devices,
  * signals out and in. The logic is the iPhone app's (ios/Phone/AppModel.swift).
  */
-class AppModel(private val context: Context, val demo: Demo?) {
+class AppModel(
+    private val context: Context,
+    val demo: Demo?,
+    /** The made-up account a tester without hardware walks («Посмотреть на примере»): a second model over the real one, which it never touches. */
+    val isSample: Boolean = false,
+) {
     enum class Tab { Hearts, Book, Toys, Settings }
     enum class PauseLength { Hour, UntilMorning, UntilResumed }
     enum class SettingsPage { Account, Who, Glow, Look, Does }
 
     /** A line over the tab bar for a moment: what failed, or «Скопировано». */
     data class Toast(val text: String, val failed: Boolean = false)
+
+    /**
+     * The «Подключить устройство» pages; with a device, it is set up again
+     * over Bluetooth (a new Wi-Fi, a new place) and keeps its name and values.
+     */
+    data class Connecting(val again: Device? = null, /** A demo opens one of its screens. */ val demoStep: String? = null,
+                          val id: Long = System.nanoTime()) {
+        /**
+         * The steps so far (ui/Connect.kt's ConnectFlow), kept here and not
+         * by the page: Android makes the page anew when the phone is turned
+         * or its theme changes, and a setup under way must not start over.
+         */
+        var flow: Any? = null
+        /** Lets go of the Bluetooth link once the pages close. */
+        var onClose: (() -> Unit)? = null
+    }
+
+    /**
+     * «Отключить» of a Bluetooth-only toy went through: what is left to do
+     * by hand. `heard`: the toy was near and erased its side; `unpaired`:
+     * the phone's own pairing with it is gone too.
+     */
+    data class ToyGone(val name: String, val heard: Boolean, val unpaired: Boolean)
 
     /** A signal just went: the edges glow in the person's color, emoji float up. */
     data class Outgoing(val color: Color, val stars: Boolean, val seed: Int, val text: String, val id: Long = System.nanoTime())
@@ -119,11 +148,13 @@ class AppModel(private val context: Context, val demo: Demo?) {
         }
     }
 
-    private val prefs = context.getSharedPreferences(if (demo != null) "demo" else "app", Context.MODE_PRIVATE)
+    internal val prefs = context.getSharedPreferences(if (demo != null) "demo" else "app", Context.MODE_PRIVATE)
     val scope: CoroutineScope = MainScope()
     val auth = Auth(context)
     val api = Api(auth)
     val stream = Stream(context, auth, scope)
+    /** Bluetooth: the nearby search and the toys this phone talks for. */
+    val toys: ToyCenter = if (demo != null) ToyCenter(context, demo = true) else ToyCenter.shared(context)
 
     var signedIn by mutableStateOf(false); private set
     var email by mutableStateOf<String?>(null); private set
@@ -134,26 +165,48 @@ class AppModel(private val context: Context, val demo: Demo?) {
     var contacts: List<Contact>
         get() = book
         private set(value) {
+            val changed = book != value
             book = value
             if (demo == null && signedIn) WidgetData.save(context, WidgetData.from(value))
+            if (changed) writeContactsToToys()
         }
     var loaded by mutableStateOf(false); private set
-    var devices by mutableStateOf<List<Device>>(emptyList()); private set
+    private var deviceList by mutableStateOf<List<Device>>(emptyList())
+    /** Set outside this file only by DeviceModel.kt. */
+    var devices: List<Device>
+        get() = deviceList
+        internal set(value) {
+            deviceList = value
+            keepForNextStart()
+            // A book changed: its toy's list follows (sent only if it differs).
+            writeContactsToToys()
+        }
     var devicesLoaded by mutableStateOf(false); private set
     var devicesProblem by mutableStateOf<String?>(null); private set
 
     var tab by mutableStateOf(Tab.Hearts)
     /** The add page, opened by «+» or a Love ID link: the link to fill in. */
     var adding by mutableStateOf<String?>(null)
-    /** The pairing page, opened by «Подключить по коду» or a device's QR. */
+    /** The pairing page, opened by a device's QR. */
     var pairing by mutableStateOf<String?>(null)
+    private var connectingNow by mutableStateOf<Connecting?>(null)
+    var connecting: Connecting?
+        get() = connectingNow
+        set(value) {
+            val old = connectingNow
+            connectingNow = value
+            if (old !== value) old?.onClose?.invoke()
+        }
+    var toyGone by mutableStateOf<ToyGone?>(null)
+    /** «Посмотреть на примере» is open: the made-up account, drawn over this one. */
+    var sample by mutableStateOf<AppModel?>(null); private set
     /** «＋» among the circles: who of the book goes into «Рядом». */
     var choosingClose by mutableStateOf(false)
     /** The person whose card is open. */
     var editing by mutableStateOf<Contact?>(null)
     /** The pages open in «Настройки». */
     var settingsPath by mutableStateOf<List<SettingsPage>>(emptyList())
-    /** The device cards open in «Игрушки», by id, and a sub-page after a slash. */
+    /** The device cards open in «Устройства», by id, and a sub-page after a slash. */
     var toysPath by mutableStateOf<List<String>>(emptyList())
 
     var toast by mutableStateOf<Toast?>(null); private set
@@ -207,6 +260,33 @@ class AppModel(private val context: Context, val demo: Demo?) {
     private var pushSync: Job? = null
     private var pushSent: String? = null
     private var foreground = false
+    // Device values on their way to the server (DeviceModel.kt): what
+    // changed and isn't sent yet, the wait before sending, who is sending.
+    internal val pendingValues = mutableMapOf<String, MutableMap<String, MutableMap<String, kotlinx.serialization.json.JsonElement>>>()
+    internal val valueWaits = mutableMapOf<String, Job>()
+    internal val valueFlights = mutableSetOf<String>()
+    /** When a heart last went to the toys: the socket and the notification both come for one heart. */
+    internal var lastToyHeart = 0L
+    /** The contacts message each toy last got, so it is sent only on a change. */
+    internal val toyContacts = mutableMapOf<String, String>()
+    internal var demoRevision = 0
+
+    /**
+     * «Посмотреть на примере» is offered in builds for testers and debug
+     * builds only (`SAMPLE` in app/build.gradle.kts), never on the demo
+     * screens, where it would get into the screenshots.
+     */
+    val offersSample: Boolean get() = BuildConfig.SAMPLE && !isSample && demo == null
+
+    fun openSample() {
+        sample = AppModel(context, Demo("sample"), isSample = true)
+    }
+
+    fun closeSample() {
+        sample?.connecting = null
+        sample?.scope?.cancel()
+        sample = null
+    }
 
     init {
         if (demo != null) prefs.edit().clear().apply()
@@ -221,6 +301,8 @@ class AppModel(private val context: Context, val demo: Demo?) {
                 reload()
             }
         }
+        stream.onDevicesSync = { scope.launch { loadDevices() } }
+        listenToToys()
         if (demo != null) {
             demo.apply(this)
         } else {
@@ -229,6 +311,7 @@ class AppModel(private val context: Context, val demo: Demo?) {
                 signedIn = true
                 email = it.email
                 drawLastSeen()
+                toys.start()
             }
         }
     }
@@ -243,6 +326,9 @@ class AppModel(private val context: Context, val demo: Demo?) {
         if (receiveHere) stream.start()
         scope.launch { reload() }
         refreshPush()
+        // Their values, and whether they are online, change behind the app's back.
+        if (devicesLoaded) scope.launch { loadDevices() }
+        toys.start()
     }
 
     fun wentToBackground() {
@@ -357,6 +443,7 @@ class AppModel(private val context: Context, val demo: Demo?) {
 
     /** From the stream, or a notification while the app is in front: the same heart. */
     fun receive() {
+        heartForToys()
         // Not shown, and not kept for later: a signal is about the moment.
         if (!receiveHere || isPaused || isQuiet || incoming) return
         showSignal()
@@ -695,11 +782,13 @@ class AppModel(private val context: Context, val demo: Demo?) {
     // Devices
 
     suspend fun loadDevices() {
-        if (demo != null) return
+        if (demo != null || !signedIn) return
         try {
-            devices = api.devices()
+            val list = api.devices()
             devicesLoaded = true
-            keepForNextStart()
+            devices = list
+            // Set from another phone or the site: a toy near hears of it now, not at its next link.
+            for (device in list) if (device.throughPhone && device.id in toys.near && !device.isApplied) writeSettings(device)
             devicesProblem = null
         } catch (e: AuthError) {
             if (e.endsSession) signOut() else devicesProblem = tr("Не получилось загрузить устройства")
@@ -726,6 +815,7 @@ class AppModel(private val context: Context, val demo: Demo?) {
                 return
             }
         }
+        forgetDevice(device)
         devices = devices.filter { it.id != device.id }
         toysPath = toysPath.filter { !it.startsWith(device.id) }
     }
@@ -738,6 +828,8 @@ class AppModel(private val context: Context, val demo: Demo?) {
         return try {
             val updated = api.updateDevice(id, change.body())
             devices = devices.map { if (it.id == id) updated else it }
+            // A toy hears of its new name or of what it may do from this phone.
+            if (updated.throughPhone) writeSettings(updated)
             true
         } catch (e: AuthError) {
             if (e.endsSession) signOut()
@@ -925,6 +1017,14 @@ class AppModel(private val context: Context, val demo: Demo?) {
         toysPath = emptyList()
         adding = null
         pairing = null
+        connecting = null
+        toyGone = null
+        closeSample()
+        pendingValues.clear()
+        valueWaits.values.forEach { it.cancel() }
+        valueWaits.clear()
+        toyContacts.clear()
+        if (demo == null) toys.reset()
         editing = null
         choosingClose = false
         outgoing = null
@@ -965,10 +1065,10 @@ class AppModel(private val context: Context, val demo: Demo?) {
         inviteUrl = last.invite
         contacts = last.contacts
         loaded = true
-        last.devices?.let { devices = it; devicesLoaded = true }
+        last.devices?.let { devicesLoaded = true; devices = it }
     }
 
-    private fun keepForNextStart() {
+    internal fun keepForNextStart() {
         if (demo != null || !signedIn || !loaded) return
         cacheSave?.cancel()
         val last = LastSeen(inviteUrl, contacts, if (devicesLoaded) devices else null)
@@ -993,6 +1093,7 @@ class AppModel(private val context: Context, val demo: Demo?) {
         loaded = signedIn
         this.devices = devices
         devicesLoaded = signedIn
+        toys.demoNear(devices.filter { it.throughPhone }.map { it.id })
         this.tab = tab
         this.anyoneSentAt = anyoneSentAt
         this.receiveHere = receiveHere
@@ -1014,8 +1115,10 @@ data class DeviceChange(
     /** Set: `quietHours` (null turns them off). */
     val setsQuietHours: Boolean = false,
     val quietHours: QuietHours? = null,
+    val book: DeviceBook? = null,
 ) {
     fun body(): JsonObject = buildJsonObject {
+        book?.let { put("book", it.toJson()) }
         name?.let { put("name", it) }
         capabilities?.let { put("capabilities", kotlinx.serialization.json.JsonArray(it.map { c -> JsonPrimitive(c) })) }
         acceptAnyone?.let { put("accept_anyone", it) }
@@ -1027,5 +1130,6 @@ data class DeviceChange(
         capabilities = capabilities ?: device.capabilities,
         acceptAnyone = acceptAnyone ?: device.acceptAnyone,
         quietHours = if (setsQuietHours) quietHours else device.quietHours,
+        book = book ?: device.book,
     )
 }

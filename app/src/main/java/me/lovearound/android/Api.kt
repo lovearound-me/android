@@ -3,22 +3,20 @@ package me.lovearound.android
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
-import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
-import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
 import java.time.Instant
-import java.util.concurrent.TimeUnit
+import java.time.ZoneId
 
 /** needed-server's REST API (server repo, docs/schema.md), with a Firebase ID token. */
 class Api(private val auth: Auth) {
@@ -71,9 +69,65 @@ class Api(private val auth: Auth) {
         @Serializable data class Created(val device: Device, val token: String)
         val created = json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
             put("name", name); put("kind", "custom")
-            put("capabilities", kotlinx.serialization.json.JsonArray(capabilities.map { JsonPrimitive(it) }))
+            put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
         }))
         return created.device to created.token
+    }
+
+    /**
+     * A board set up over Bluetooth, once it has joined Wi-Fi: its token
+     * goes to it over Bluetooth and is never shown.
+     */
+    suspend fun addBluetoothBoard(name: String, capabilities: List<String>): Pair<Device, String> {
+        @Serializable data class Created(val device: Device, val token: String)
+        val created = json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
+            put("name", name); put("setup", "bluetooth")
+            put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
+            put("tz", ZoneId.systemDefault().id)
+        }))
+        return created.device to created.token
+    }
+
+    /** A Bluetooth-only toy: no token, this phone talks to the server for it. */
+    suspend fun addToy(name: String, capabilities: List<String>): Device {
+        @Serializable data class Created(val device: Device)
+        return json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
+            put("name", name); put("setup", "bluetooth"); put("link", "phone")
+            put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
+            put("tz", ZoneId.systemDefault().id)
+        })).device
+    }
+
+    /**
+     * Merged into what was set before; `null` is back to the default. The
+     * device as it is after. At most 10 a minute per device (429 too_many).
+     */
+    suspend fun setDeviceValues(id: String, values: PartValues): Device =
+        json.decodeFromString(request("PATCH", "v1/devices/$id/settings", buildJsonObject {
+            put("values", JsonObject(values.mapValues { JsonObject(it.value) }))
+        }))
+
+    /** «Проверить»: a heart on that one device, as it is set now. 409 "offline" without an open socket of it. */
+    suspend fun previewDevice(id: String) { request("POST", "v1/devices/$id/preview") }
+
+    /** For a toy this phone talks for: what it is made of → its `settings` message, to write to it. */
+    suspend fun putToyAbout(id: String, about: JsonObject): JsonObject {
+        val text = request("PUT", "v1/devices/$id/about", about)
+        return try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { JsonObject(emptyMap()) }
+    }
+
+    /** For the same toy: the revision it applied, its battery. */
+    suspend fun postToyState(id: String, rev: String?, battery: Int?) {
+        if (rev == null && battery == null) return
+        request("POST", "v1/devices/$id/state", buildJsonObject {
+            rev?.let { put("rev", it) }
+            battery?.let { put("battery", it) }
+        })
+    }
+
+    /** A toy's button: the target is a signal's `to`, pasted as it is. */
+    suspend fun signal(to: JsonElement) {
+        request("POST", "v1/events", buildJsonObject { put("type", "signal"); put("to", to) })
     }
 
     suspend fun deleteDevice(id: String) { request("DELETE", "v1/devices/$id") }
@@ -138,10 +192,9 @@ class Api(private val auth: Auth) {
                 // the session is kept: the fault is on the server's side.
                 if (it.code == 401 && attempt == 0) return@use
                 if (it.code !in 200..299) {
-                    val error = try {
-                        json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content ?: ""
-                    } catch (e: Exception) { "" }
-                    throw ApiError.Status(it.code, error)
+                    // `error` is for people and may change; `code` is for programs.
+                    val said = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
+                    throw ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "")
                 }
                 return@withContext text
             }

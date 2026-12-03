@@ -2,6 +2,10 @@ package me.lovearound.android
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import java.time.Instant
 import java.time.ZoneId
 
@@ -14,7 +18,9 @@ class Demo(val name: String) {
     companion object {
         val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
-            "deviceBoard", "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start")
+            "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
+            "deviceParts", "light", "button", "toy", "deviceBook",
+            "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start")
 
         /** A made-up name: the Russian one in Russian, the English one elsewhere. */
         fun said(russian: String, english: String) = if (Strings.lang == "ru") russian else english
@@ -41,6 +47,41 @@ class Demo(val name: String) {
                     quietHours = QuietHours("23:00", "08:00", ZoneId.systemDefault().id)),
                 Device("d3", "custom", said("Кнопка на столе", "Button on the desk"), listOf("send")),
             )
+
+        private fun obj(vararg pairs: Pair<String, JsonElement>) = JsonObject(mapOf(*pairs))
+        private fun v(value: String) = JsonPrimitive(value)
+        private fun v(value: Int) = JsonPrimitive(value)
+        private fun v(value: Boolean) = JsonPrimitive(value)
+
+        /**
+         * A board set up over Bluetooth that says what it is made of: a
+         * ring of LEDs, a buzzer, a button (DemoBoardLink.about).
+         */
+        fun ring(id: String = "d4", name: String? = null) = Device(
+            id, "custom", name ?: said("Кольцо в прихожей", "Ring in the hall"), listOf("receive", "send"),
+            Instant.now().toString(), listOf("receive", "send"), acceptAnyone = true,
+            setup = "bluetooth", link = "server", tz = ZoneId.systemDefault().id, book = DeviceBook.Close, online = true,
+            about = DeviceAbout.from(DemoBoardLink.about), rev = "demo0",
+            values = mapOf(
+                "ring" to mapOf("on" to v(true), "color" to v("#E86A9A"), "brightness" to v(60), "effect" to v("heartbeat"),
+                    "speed" to v(50), "duration" to v(3), "idle" to v("off")),
+                "beep" to mapOf("on" to v(false), "volume" to v(40), "melody" to v("short")),
+                "btn" to mapOf("press" to obj("anyone" to v(true)), "long_press" to obj("contact" to v("2")),
+                    "double_press" to JsonNull, "confirm" to v(true))),
+            applied = "demo0")
+
+        /** A Bluetooth-only toy this phone talks for (ToyCenter.demoToyAbout). */
+        fun band(id: String = "d5", name: String? = null) = Device(
+            id, "toy", name ?: said("Браслет «Пульс»", "Pulse band"), listOf("receive"), null, listOf("receive"),
+            setup = "bluetooth", link = "phone", tz = ZoneId.systemDefault().id, book = DeviceBook.Close,
+            about = DeviceAbout.from(ToyCenter.demoToyAbout), rev = "demo0",
+            values = mapOf(
+                "buzz" to mapOf("on" to v(true), "strength" to v(60), "pattern" to v("heartbeat")),
+                "led" to mapOf("on" to v(true), "color" to v("random"), "duration" to v(3))),
+            applied = "demo0", battery = 64)
+
+        /** The made-up devices with the two that say what they are made of. */
+        val allDevices: List<Device> get() = devices + ring() + band()
     }
 
     fun apply(model: AppModel) {
@@ -69,9 +110,25 @@ class Demo(val name: String) {
             "contact" -> { model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Book); model.editing = people[1] }
             "add" -> { model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Book); model.adding = "https://lovearound.me/i/B3NWT-8FJD4" }
             "choose" -> { model.demoSet(signedIn = true, contacts = people); model.choosingClose = true }
-            "toys" -> model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys)
-            "board" -> { model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys); model.toysPath = listOf("new-board") }
-            "pair" -> { model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys); model.pairing = "482913" }
+            "toys" -> model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
+            // A tester's walk («Посмотреть на примере»): the board and the toy are still to be connected.
+            "sample" -> model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys)
+            "board" -> { model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys); model.toysPath = listOf("new-board") }
+            "pair" -> { model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys); model.pairing = "482913" }
+            "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice" -> {
+                model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
+                model.connecting = AppModel.Connecting(demoStep = name)
+            }
+            "deviceParts", "light", "button", "deviceBook" -> {
+                model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
+                model.toysPath = listOf("d4") + when (name) {
+                    "light" -> listOf("d4/part/ring"); "button" -> listOf("d4/part/btn"); "deviceBook" -> listOf("d4/book"); else -> emptyList()
+                }
+            }
+            "toy" -> {
+                model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
+                model.toysPath = listOf("d5")
+            }
             "device", "deviceWho", "deviceDoes" -> {
                 model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys)
                 model.toysPath = listOf("d2") + when (name) { "deviceWho" -> listOf("d2/who"); "deviceDoes" -> listOf("d2/does"); else -> emptyList() }

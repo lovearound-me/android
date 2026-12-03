@@ -26,6 +26,8 @@ class Stream(context: Context, private val auth: Auth, private val scope: Corout
     var onAuthLost: () -> Unit = {}
     /** The book may have changed: on every (re)connect, and on a "sync" hint. */
     var onSync: () -> Unit = {}
+    /** A device's values, what it applied, its battery or its parts changed. */
+    var onDevicesSync: () -> Unit = {}
     /** True once the server said "ready" on the current socket, false when it is gone. */
     var onOnline: (Boolean) -> Unit = {}
 
@@ -128,7 +130,7 @@ class Stream(context: Context, private val auth: Auth, private val scope: Corout
         val msg = try { JSONObject(text) } catch (e: Exception) { return }
         when (msg.optString("type")) {
             "ready" -> { backoff = 1; online = true; onSync() }
-            "sync" -> onSync()
+            "sync" -> if (msg.optString("what") == "devices") onDevicesSync() else onSync()
             "event" -> {
                 // Unknown types and versions are ignored, so old apps survive new events.
                 val event = msg.optJSONObject("event") ?: return

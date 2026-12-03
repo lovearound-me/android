@@ -30,8 +30,13 @@ android {
         targetSdk = 36
         // The build number goes up with every upload to Google Play; CI sets it.
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "1.0"
+        versionName = "1.1"
         buildConfigField("String", "CLIENT", "\"android\"")
+        // «Посмотреть на примере»: a made-up board and toy to walk the
+        // «Устройства» screens without hardware. In debug builds, and in a
+        // release only when it is built for testers (SAMPLE=1, which the
+        // release workflow sets).
+        buildConfigField("boolean", "SAMPLE", (System.getenv("SAMPLE") == "1").toString())
     }
 
     // What the watch app uses too: texts, colors, the server's shapes.
@@ -63,6 +68,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            buildConfigField("boolean", "SAMPLE", "true")
+        }
         release {
             isMinifyEnabled = true
             isShrinkResources = true
@@ -110,6 +118,18 @@ dependencies {
     implementation("com.google.firebase:firebase-messaging:25.0.1")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Setup of a board over Bluetooth: Espressif's Wi-Fi provisioning
+    // (protocomm, Security 2). Only its BLE transport is used; its QR
+    // scanner's camera and ML libraries are left out.
+    implementation("com.github.espressif:esp-idf-provisioning-android:lib-2.4.4") {
+        exclude(group = "com.google.android.gms", module = "play-services-vision")
+        exclude(group = "com.github.yuriy-budiyev", module = "code-scanner")
+        exclude(group = "androidx.camera")
+        exclude(group = "com.google.mlkit")
+        exclude(group = "androidx.preference")
+    }
+    // The library says on this bus when its link is up (BoardLink.kt).
+    implementation("org.greenrobot:eventbus:3.3.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 
