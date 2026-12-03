@@ -79,6 +79,13 @@ bundles from the repo's secrets (`UPLOAD_KEYSTORE_BASE64`,
 debug key is committed on purpose, so Google sign-in (which checks the key)
 works in every debug build.
 
+Google sign-in only works for keys whose SHA-1 is registered on the
+Firebase Android app (project `needed-app-2026`): the debug key, the upload
+key and every Play app-signing key (Play Console → App integrity → App
+signing). A copy installed from Play is signed by Play's key, not the
+upload key, so a new or rotated app-signing key goes into Firebase the same
+day, or Google sign-in fails for everyone on Play.
+
 ## License
 
 MIT
