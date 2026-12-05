@@ -14,7 +14,7 @@ import java.util.Locale
  */
 object Strings {
     /** The site's languages, in its order. */
-    val languages = listOf("en", "es", "pt", "de", "fr", "it", "pl", "tr", "uk", "ru", "id", "ko", "zh")
+    val languages = listOf("en", "es", "pt", "de", "fr", "it", "pl", "tr", "uk", "be", "ru", "id", "ko", "zh")
 
     var lang: String = "en"
         private set

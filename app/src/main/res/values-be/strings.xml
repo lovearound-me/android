@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The widget picker's and quick settings' names (the app's own text is in assets/i18n). -->
+<resources>
+    <string name="widget_person">Адзін чалавек</string>
+    <string name="widget_person_description">Вялікі кружок: націсні, і чалавеку паляціць сэрцайка.</string>
+    <string name="widget_close">Блізкія</string>
+    <string name="widget_close_description">Кружкі блізкіх: націсні, і паляціць сэрцайка.</string>
+    <string name="tile_person">Адправіць сэрцайка</string>
+    <string name="tile_anyone">Камусьці на свеце</string>
+</resources>
