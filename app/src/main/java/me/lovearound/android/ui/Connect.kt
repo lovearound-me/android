@@ -384,7 +384,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
     private val trimmedName: String get() = name.trim().take(64).ifEmpty { tr("Устройство") }
 
     private fun message(e: Throwable): String {
-        if (e is ApiError.Status && e.code == 409 && e.error == "too many devices") return tr("Устройств уже много, отключи лишние")
+        if (e is ApiError.Status && e.code == 409 && e.reason == "too_many_devices") return tr("Устройств уже много, отключи лишние")
         return (e as? SetupError)?.message ?: (e as? ApiError)?.message ?: tr("Не получилось, попробуй ещё раз")
     }
 

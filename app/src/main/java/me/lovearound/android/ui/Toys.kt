@@ -547,7 +547,7 @@ fun BoardPage(model: AppModel, back: () -> Unit, done: () -> Unit = back) {
             try {
                 token = model.addBoard(name.trim(), caps)
             } catch (e: ApiError) {
-                problem = if (e.status == 409 && (e as? ApiError.Status)?.error == "too many devices") tr("Устройств уже много, отключи лишние") else e.message
+                problem = if (e.status == 409 && e.kind == "too_many_devices") tr("Устройств уже много, отключи лишние") else e.message
             } catch (e: Exception) {
                 problem = tr("Не получилось, попробуй ещё раз")
             }
