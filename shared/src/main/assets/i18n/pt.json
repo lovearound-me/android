@@ -413,6 +413,8 @@
   "Скрыть пароль": "Ocultar senha",
   "Следующие": "Próximos",
   "Слишком много кодов. Попробуй через час.": "Códigos demais. Tente daqui a uma hora.",
+  "Слишком много попыток, попробуй через минуту": "Tentativas demais, tente de novo daqui a um minuto",
+  "Слишком много попыток, попробуй через несколько минут": "Tentativas demais, tente de novo daqui a alguns minutos",
   "Слишком много попыток, попробуй через час": "Tentativas demais, tente de novo daqui a uma hora",
   "Слишком много попыток, попробуй чуть позже": "Tentativas demais, tente de novo daqui a pouco",
   "Сначала введи почту": "Primeiro digite seu e-mail",
@@ -562,5 +564,6 @@
   "через другой телефон": "por outro telefone",
   "через телефон": "pelo telefone",
   "через этот телефон": "por este telefone",
+  "это устройство": "este dispositivo",
   "этот телефон": "este telefone"
 }

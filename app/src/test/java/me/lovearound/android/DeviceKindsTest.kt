@@ -2,6 +2,7 @@ package me.lovearound.android
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.time.Instant
@@ -76,6 +77,17 @@ class DeviceKindsTest {
         assertEquals(Removal.Unlink, removal(device("telegram")))
         assertEquals(Removal.Disconnect, removal(device("lamp")))
         assertEquals(Removal.Disconnect, removal(device("watchos")))
+    }
+
+    @Test fun theOwnPhoneIsThisDevice() {
+        val mine = device("android", pausedUntil = "2026-12-10T18:00:00Z")
+        assertEquals("это устройство", statusLine(mine, now, utc, ownId = "x") { "AGO" })
+        assertEquals("на паузе до 18:00", statusLine(mine, now, utc, ownId = "other") { "AGO" })
+    }
+
+    @Test fun theOwnPhoneCannotBeRemovedFromItsCard() {
+        assertNull(removal(device("android"), ownId = "x"))
+        assertEquals(Removal.Hide, removal(device("android"), ownId = "other"))
     }
 
     @Test fun groupsKeepTheServersOrderAndDropEmptyOnes() {

@@ -5,7 +5,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
-import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -15,7 +14,6 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.io.IOException
-import java.time.Instant
 import java.time.ZoneId
 
 /** needed-server's REST API (server repo, docs/schema.md), with a Firebase ID token. */
@@ -150,24 +148,23 @@ class Api(private val auth: Auth) {
     }
 
     /**
-     * Where this phone's notifications go, and when not (docs/schema.md,
-     * /v1/push). The token is Firebase Cloud Messaging's address of the app
-     * on this phone.
+     * This phone as a device of the account (kind android): no token, it
+     * signs in as the person. Its settings follow in a PATCH.
      */
-    suspend fun putPush(token: String, anyone: Boolean, pausedUntil: Instant?, quietHours: QuietHours?) {
-        request("PUT", "v1/push", buildJsonObject {
-            put("token", token)
-            put("platform", "android")
-            put("sandbox", false)
-            put("anyone", anyone)
-            put("paused_until", pausedUntil?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
-            put("quiet_hours", quietHours?.let { json.encodeToJsonElement(QuietHours.serializer(), it) } ?: JsonNull)
-        })
+    suspend fun addPhone(name: String): Device {
+        @Serializable data class Created(val device: Device)
+        return json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
+            put("kind", "android"); put("name", name)
+            put("capabilities", JsonArray(listOf(JsonPrimitive("receive"))))
+        })).device
     }
 
-    /** This phone takes no more notifications for the account. */
-    suspend fun deletePush(token: String) {
-        request("DELETE", "v1/push", buildJsonObject { put("token", token); put("platform", "android") })
+    /**
+     * Where the phone device's notifications go: Firebase Cloud Messaging's
+     * address of the app on this phone. 404 once the device was removed.
+     */
+    suspend fun putDevicePush(id: String, token: String) {
+        request("PUT", "v1/devices/$id/push", buildJsonObject { put("token", token); put("sandbox", false) })
     }
 
     suspend fun deleteMe() { request("DELETE", "v1/me") }
@@ -194,7 +191,8 @@ class Api(private val auth: Auth) {
                 if (it.code !in 200..299) {
                     // `error` is for people and may change; `code` is for programs.
                     val said = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
-                    throw ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "")
+                    throw ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "",
+                        if (it.code == 429) retryAfterOf(said, it.header("Retry-After")) else null)
                 }
                 return@withContext text
             }

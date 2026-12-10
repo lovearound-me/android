@@ -16,6 +16,9 @@ import java.time.ZoneId
  */
 class Demo(val name: String) {
     companion object {
+        /** The made-up list's phone that is this one («это устройство»). */
+        const val OWN_PHONE = "a1"
+
         val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
@@ -84,7 +87,7 @@ class Demo(val name: String) {
         /** What signs in as the person: phones, computers, Telegram (each kind's card). */
         val apps: List<Device>
             get() = listOf(
-                Device("a1", "android", "Android", listOf("receive"), Instant.now().minusSeconds(60).toString(), listOf("receive"), acceptAnyone = true),
+                Device(OWN_PHONE, "android", "Pixel 8", listOf("receive"), Instant.now().minusSeconds(60).toString(), listOf("receive"), acceptAnyone = true),
                 Device("a2", "ios", "iPhone", listOf("receive"), Instant.now().minusSeconds(7200).toString(), listOf("receive"), acceptAnyone = true,
                     quietHours = QuietHours("23:00", "08:00", ZoneId.systemDefault().id),
                     pausedUntil = Instant.now().plusSeconds(4 * 3600).toString()),

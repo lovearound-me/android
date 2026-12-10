@@ -413,6 +413,8 @@
   "Скрыть пароль": "Hide password",
   "Следующие": "Next",
   "Слишком много кодов. Попробуй через час.": "Too many codes. Try again in an hour.",
+  "Слишком много попыток, попробуй через минуту": "Too many attempts, try again in a minute",
+  "Слишком много попыток, попробуй через несколько минут": "Too many attempts, try again in a few minutes",
   "Слишком много попыток, попробуй через час": "Too many attempts, try again in an hour",
   "Слишком много попыток, попробуй чуть позже": "Too many attempts, try again a bit later",
   "Сначала введи почту": "Enter your email first",
@@ -562,5 +564,6 @@
   "через другой телефон": "through another phone",
   "через телефон": "through the phone",
   "через этот телефон": "through this phone",
+  "это устройство": "this device",
   "этот телефон": "this phone"
 }

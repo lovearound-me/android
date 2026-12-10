@@ -1,13 +1,19 @@
 package me.lovearound.android
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.intOrNull
 import okhttp3.OkHttpClient
 import java.util.concurrent.TimeUnit
 
 /** What the server or the network said no with. */
 sealed class ApiError : Exception() {
-    /** `reason` is the server's `code`, for programs: "offline", "book_full", "no_about". */
-    data class Status(val code: Int, val error: String, val reason: String = "") : ApiError()
+    /**
+     * `reason` is the server's `code`, for programs: "offline", "book_full", "no_about".
+     * `retryAfter`: a 429's seconds to wait, if it said.
+     */
+    data class Status(val code: Int, val error: String, val reason: String = "", override val retryAfter: Int? = null) : ApiError()
     data object Network : ApiError()
 
     /** A 13th close person: «Рядом» holds 12. */
@@ -15,6 +21,7 @@ sealed class ApiError : Exception() {
 
     val status: Int get() = (this as? Status)?.code ?: 0
     val kind: String get() = (this as? Status)?.reason ?: ""
+    open val retryAfter: Int? get() = null
 
     override val message: String
         get() {
@@ -28,11 +35,24 @@ sealed class ApiError : Exception() {
                 401 -> tr("Сервер не принял вход, попробуй чуть позже")
                 404 -> tr("Не нашли")
                 409 -> tr("Уже есть в списке")
-                429 -> tr("Слишком много попыток, попробуй через час")
+                429 -> tooManyText(s.retryAfter)
                 else -> tr("Сервер не ответил, попробуй ещё раз")
             }
         }
 }
+
+/** A 429 in words: how long to wait, roughly (spec 2026-12-10-apps-as-devices, C). */
+fun tooManyText(retryAfter: Int?): String = when {
+    retryAfter == null -> tr("Слишком много попыток, попробуй через час")
+    retryAfter <= 90 -> tr("Слишком много попыток, попробуй через минуту")
+    retryAfter <= 1200 -> tr("Слишком много попыток, попробуй через несколько минут")
+    else -> tr("Слишком много попыток, попробуй через час")
+}
+
+/** A 429's seconds to wait: `retry_after` in the body, else the `Retry-After` header (seconds only). */
+fun retryAfterOf(body: JsonObject?, header: String?): Int? =
+    (body?.get("retry_after") as? JsonPrimitive)?.takeIf { !it.isString }?.intOrNull
+        ?: header?.trim()?.toIntOrNull()
 
 val json = Json { ignoreUnknownKeys = true; explicitNulls = false; encodeDefaults = true }
 

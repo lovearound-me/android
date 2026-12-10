@@ -413,6 +413,8 @@
   "Скрыть пароль": "Sembunyikan kata sandi",
   "Следующие": "Berikutnya",
   "Слишком много кодов. Попробуй через час.": "Terlalu banyak kode. Coba lagi sejam lagi.",
+  "Слишком много попыток, попробуй через минуту": "Terlalu banyak percobaan, coba lagi dalam satu menit",
+  "Слишком много попыток, попробуй через несколько минут": "Terlalu banyak percobaan, coba lagi dalam beberapa menit",
   "Слишком много попыток, попробуй через час": "Terlalu banyak percobaan, coba lagi dalam satu jam",
   "Слишком много попыток, попробуй чуть позже": "Terlalu banyak percobaan, coba lagi sebentar lagi",
   "Сначала введи почту": "Masukkan email dulu",
@@ -562,5 +564,6 @@
   "через другой телефон": "lewat ponsel lain",
   "через телефон": "lewat ponsel",
   "через этот телефон": "lewat ponsel ini",
+  "это устройство": "perangkat ini",
   "этот телефон": "ponsel ini"
 }

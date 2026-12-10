@@ -67,9 +67,16 @@ private fun doesWord(device: Device): String = when {
     else -> tr("не принимает")
 }
 
-/** What follows «<kind name> · » in the list: the first of these that applies. */
+/** The device of the app this runs in (`ownId`: its remembered id). */
+fun isOwn(device: Device, ownId: String?): Boolean = ownId != null && device.id == ownId
+
+/**
+ * What follows «<kind name> · » in the list: the first of these that applies. The app's own
+ * device says «это устройство», shown in the ok style.
+ */
 fun statusLine(device: Device, now: Instant = Instant.now(), zone: ZoneId = ZoneId.systemDefault(),
-               ago: (Instant) -> String = ::agoText): String = when {
+               ownId: String? = null, ago: (Instant) -> String = ::agoText): String = when {
+    isOwn(device, ownId) -> tr("это устройство")
     device.isPhone -> pausedTill(device, now)?.let { tr("на паузе до {time}", "time" to hhmm(it, zone)) } ?: doesWord(device)
     device.isTelegram -> if (device.blocked == true) tr("Не принимает: бот заблокирован") else doesWord(device)
     device.isComputer -> when {
@@ -97,7 +104,9 @@ fun sections(device: Device): List<CardSection> {
     }
 }
 
-fun removal(device: Device): Removal = when {
+/** How the card takes the device away; none for the app's own device. */
+fun removal(device: Device, ownId: String? = null): Removal? = when {
+    isOwn(device, ownId) -> null
     device.isTelegram -> Removal.Unlink
     kindInfo(device.kind).group == DeviceGroup.Apps -> Removal.Hide
     else -> Removal.Disconnect

@@ -106,6 +106,7 @@ import me.lovearound.android.pausedTill
 import me.lovearound.android.removal
 import me.lovearound.android.sections
 import me.lovearound.android.statusLine
+import me.lovearound.android.isOwn
 import me.lovearound.android.PairingCard
 import me.lovearound.android.QuietHours
 import me.lovearound.android.bluetoothSetup
@@ -207,6 +208,14 @@ private fun DeviceRow(model: AppModel, device: Device) {
         Spacer(Modifier.width(14.dp))
         Column(Modifier.weight(1f)) {
             Text(device.name, color = C.ink, fontSize = 17.sp)
+            if (isOwn(device, model.ownDeviceId)) {
+                // This phone: «это устройство» in the ok style.
+                Text(buildAnnotatedString {
+                    withStyle(SpanStyle(color = C.muted)) { append(kindName(device.kind) + " · ") }
+                    withStyle(SpanStyle(color = C.ok)) { append(statusLine(device, ownId = model.ownDeviceId)) }
+                }, fontSize = 13.sp)
+                return@Column
+            }
             val line = when {
                 kindInfo(device.kind).group == DeviceGroup.Apps || device.isWatch -> kindName(device.kind) + " · " + statusLine(device)
                 device.throughPhone -> kindName(device.kind) + " · " + tr("через телефон")
@@ -246,6 +255,13 @@ fun doesLine(device: Device): String = when {
  */
 @Composable
 private fun StatusLine(model: AppModel, device: Device) {
+    if (isOwn(device, model.ownDeviceId)) {
+        Text(buildAnnotatedString {
+            withStyle(SpanStyle(color = C.muted)) { append(kindName(device.kind) + " · ") }
+            withStyle(SpanStyle(color = C.ok)) { append(statusLine(device, ownId = model.ownDeviceId)) }
+        }, fontSize = 14.sp, textAlign = TextAlign.Center)
+        return
+    }
     if (device.about == null && !device.bluetoothSetup) {
         val line = when {
             device.isTelegram -> tr("Чат с ботом Love Around")
@@ -423,8 +439,8 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                 },
                 dismissButton = { TextButton({ confirmingToken = false }) { Text(tr("Отмена"), color = C.ink) } })
         }
-        if (removing) {
-            val how = removal(device)
+        val how = removal(device, model.ownDeviceId)
+        if (removing && how != null) {
             AlertDialog({ removing = false }, containerColor = C.paper,
                 title = { Text(when (how) {
                     Removal.Hide -> tr("Убрать «{name}» из списка?", "name" to device.name)
@@ -485,7 +501,8 @@ private fun AppCardBody(model: AppModel, device: Device, onRemove: () -> Unit) {
         RowDivider()
         SettingsRow(Icons.Filled.Edit, C.muted, tr("Название"), device.name, { model.toysPath = model.toysPath + "$id/name" })
     }
-    val how = removal(device)
+    // This phone's own card: it can't take itself off the list («Выйти» does).
+    val how = removal(device, model.ownDeviceId) ?: return
     Group(footer = if (how == Removal.Unlink) tr("Бот забудет этот чат. Привязать снова можно в самом боте.") else removalNote(device)) {
         GroupRow(onClick = onRemove) {
             Text(if (how == Removal.Unlink) tr("Отвязать Telegram") else tr("Убрать из списка"), color = C.danger, fontSize = 16.sp)
@@ -713,7 +730,7 @@ fun PairScreen(model: AppModel, initial: String, dismiss: () -> Unit = { model.p
 
     fun message(e: Exception): String = when ((e as? ApiError)?.status) {
         404 -> tr("Такого кода нет или он устарел. Проверь цифры или попроси у устройства новый.")
-        429 -> tr("Слишком много попыток, попробуй через час")
+        // 429: ApiError's own message says how long to wait.
         else -> e.message ?: tr("Не получилось, попробуй ещё раз")
     }
 

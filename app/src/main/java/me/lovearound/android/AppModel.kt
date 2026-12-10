@@ -4,6 +4,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
+import android.provider.Settings
 import android.os.VibrationEffect
 import android.os.Vibrator
 import androidx.compose.runtime.getValue
@@ -16,6 +18,8 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.MapSerializer
@@ -34,6 +38,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import java.time.temporal.ChronoUnit
 import kotlin.random.Random
 
 /**
@@ -97,10 +102,17 @@ class AppModel(
             return if (at > 0 && left > 0) ((left + 59_999) / 60_000).toInt() else null
         }
 
+        /**
+         * «Кому-нибудь на свете» refused with 429: when it counts as sent, so the
+         * wait shown is the server's own. Unknown: a whole hour from now.
+         */
+        fun anyoneRefusedAt(now: Instant, retryAfter: Int?): Instant =
+            if (retryAfter == null) now else now.minusSeconds(3600L - retryAfter.coerceIn(0, 3600))
+
         /** A widget or a quick setting sent one with the app not running: as if from here. */
-        fun noteSent(context: Context, id: String) {
+        fun noteSent(context: Context, id: String, at: Long = System.currentTimeMillis()) {
             val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
-            val now = System.currentTimeMillis()
+            val now = at
             if (id == ANYONE_ID) {
                 prefs.edit().putLong("anyoneSentAt", now).apply()
                 return
@@ -183,6 +195,8 @@ class AppModel(
         }
     var devicesLoaded by mutableStateOf(false); private set
     var devicesProblem by mutableStateOf<String?>(null); private set
+    /** This phone's own device in the list (PhoneDevice.kt), once it is made. */
+    var ownDeviceId by mutableStateOf<String?>(null); private set
 
     var tab by mutableStateOf(Tab.Hearts)
     /** The add page, opened by «+» or a Love ID link: the link to fill in. */
@@ -258,7 +272,10 @@ class AppModel(
     private var reorderSave: Job? = null
     private var cacheSave: Job? = null
     private var pushSync: Job? = null
-    private var pushSent: String? = null
+    /** One request about this phone's own device at a time. */
+    private val phoneLock = Mutex()
+    /** Counts writes to it: a list asked for before one is not mirrored. */
+    private var phoneWrites = 0
     private var foreground = false
     // Device values on their way to the server (DeviceModel.kt): what
     // changed and isn't sent yet, the wait before sending, who is sending.
@@ -310,6 +327,7 @@ class AppModel(
             auth.session?.let {
                 signedIn = true
                 email = it.email
+                ownDeviceId = OwnDevice.idFor(prefs.getString("ownDevice", null), it.uid)
                 drawLastSeen()
                 toys.start()
             }
@@ -322,12 +340,14 @@ class AppModel(
     fun becameActive() {
         foreground = true
         if (demo != null || !signedIn) return
-        pausedUntil?.let { if (!it.isAfter(Instant.now())) setPaused(null) }
+        // Over by itself: the server has no pause either, so nothing to send.
+        pausedUntil?.let { if (!it.isAfter(Instant.now())) applyPaused(null) }
         if (receiveHere) stream.start()
         scope.launch { reload() }
         refreshPush()
-        // Their values, and whether they are online, change behind the app's back.
-        if (devicesLoaded) scope.launch { loadDevices() }
+        // Their values, whether they are online, and this phone's own
+        // settings (changed from another app) change behind the app's back.
+        scope.launch { loadDevices() }
         toys.start()
     }
 
@@ -395,11 +415,20 @@ class AppModel(
                 justSent = null
                 if (e.endsSession) signOut() else failedToSend(id)
             } catch (e: ApiError) {
-                if (e.status == 429 && id == ANYONE_ID) {
-                    // Sent from another device this hour, at a time not known here.
-                    justSent = null
-                    show(tr("Кому-нибудь на свете уже улетело в этот час."))
-                } else failedToSend(id)
+                when {
+                    e.status == 429 && id == ANYONE_ID -> {
+                        // Sent from another device this hour: the server says how long is left.
+                        justSent = null
+                        markAnyoneSent(anyoneRefusedAt(Instant.now(), e.retryAfter))
+                        show(tr("Кому-нибудь на свете уже улетело в этот час."))
+                    }
+                    e.status == 429 -> {
+                        justSent = null
+                        buzz(200)
+                        show(e.message, failed = true)
+                    }
+                    else -> failedToSend(id)
+                }
             } catch (e: Exception) {
                 failedToSend(id)
             }
@@ -508,15 +537,23 @@ class AppModel(
 
     fun resume() = setPaused(null)
 
-    private fun setPaused(until: Instant?) {
+    private fun setPaused(at: Instant?) {
+        // To the second, as the server keeps it: its copy then reads back the same.
+        val until = at?.truncatedTo(ChronoUnit.SECONDS)
+        val before = pausedUntil
+        applyPaused(until)
+        savePhone(DeviceChange(setsPause = true, pausedUntil = until)) { if (pausedUntil == until) applyPaused(before) }
+    }
+
+    private fun applyPaused(until: Instant?) {
         pausedUntil = until
         prefs.edit().putLong("pausedUntil", until?.toEpochMilli() ?: 0).apply()
-        syncPush()
     }
 
     val isQuiet: Boolean get() = quietHours?.contains() == true
 
-    // Settings that stay on this phone
+    // Settings of this phone: the color and the look stay here; «Получать
+    // сердечки», «от кого угодно», quiet hours and the pause are its device's.
 
     fun updateMyColor(index: Int) {
         myColor = index
@@ -525,30 +562,55 @@ class AppModel(
     }
 
     fun updateReceiveHere(on: Boolean) {
+        val before = receiveHere
+        applyReceive(on)
+        savePhone(DeviceChange(capabilities = if (on) listOf("receive") else emptyList())) { if (receiveHere == on) applyReceive(before) }
+    }
+
+    fun updateAcceptAnyone(on: Boolean) {
+        val before = acceptAnyone
+        applyAnyone(on)
+        savePhone(DeviceChange(acceptAnyone = on)) { if (acceptAnyone == on) applyAnyone(before) }
+    }
+
+    fun updateQuietHours(hours: QuietHours?) {
+        val before = quietHours
+        applyQuiet(hours)
+        savePhone(DeviceChange(setsQuietHours = true, quietHours = hours)) { if (quietHours == hours) applyQuiet(before) }
+    }
+
+    private fun applyReceive(on: Boolean) {
         receiveHere = on
         prefs.edit().putBoolean("receiveHere", on).apply()
         if (demo != null || !signedIn) return
-        if (on) stream.start() else {
+        if (on) {
+            if (foreground) stream.start()
+        } else {
             stream.stop()
             goingOffline?.cancel()
             offline = false
         }
-        syncPush()
     }
 
-    fun updateAcceptAnyone(on: Boolean) {
+    private fun applyAnyone(on: Boolean) {
         acceptAnyone = on
         prefs.edit().putBoolean("acceptAnyone", on).apply()
+        // The app's own socket keeps its local filter (spec B6).
         stream.anyone = on
         stream.restart()
-        syncPush()
     }
 
-    fun updateQuietHours(hours: QuietHours?) {
+    private fun applyQuiet(hours: QuietHours?) {
         quietHours = hours
         prefs.edit().putString("quietHours", hours?.let { json.encodeToString(QuietHours.serializer(), it) }).apply()
-        syncPush()
     }
+
+    /** The four as they are here now. */
+    private val phoneSettings: PhoneSettings get() = PhoneSettings(receiveHere, acceptAnyone, quietHours, pausedUntil)
+
+    /** What a refused save says: the 429's wait, or that it did not save. */
+    internal fun saveError(e: Exception): String =
+        if (e is ApiError && e.status == 429) e.message else tr("Не получилось сохранить")
 
     fun updateNotifyLook(look: NotifyLook) {
         notifyLook = look
@@ -566,10 +628,10 @@ class AppModel(
         if (on) buzzPattern()
     }
 
-    /** A widget or a quick setting sent one while the app is running. */
-    fun sentElsewhere(id: String) {
+    /** A widget or a quick setting sent one while the app is running (`at`: refused, counts as sent then). */
+    fun sentElsewhere(id: String, at: Instant = Instant.now()) {
         if (id == ANYONE_ID) {
-            markAnyoneSent(Instant.now())
+            markAnyoneSent(at)
         } else {
             lastSent = lastSent + (id to System.currentTimeMillis())
             if (starting) markStarting(false)
@@ -627,32 +689,117 @@ class AppModel(
     val showsStart: Boolean get() = loaded && (contacts.isEmpty() || starting)
 
     /**
-     * Tells the server where and when this phone takes notifications, or that
-     * it takes none. After a moment, so a turned wheel sends once.
+     * Makes this phone's device once there is a push token, and tells the
+     * device a new token. After a moment, so several calls make one.
      */
     fun syncPush() {
         if (demo != null || !signedIn) return
-        val token = Push.lastToken(context) ?: return
+        if (Push.lastToken(context) == null) return
         pushSync?.cancel()
         pushSync = scope.launch {
             delay(600)
-            val state = pushState(token)
-            if (state == pushSent) return@launch
-            try {
-                val old = prefs.getString("pushToken", null)
-                if (old != null && old != token) runCatching { api.deletePush(old) }
-                prefs.edit().putString("pushToken", token).apply()
-                if (receiveHere) api.putPush(token, acceptAnyone, if (isPaused) pausedUntil else null, quietHours)
-                else api.deletePush(token)
-                pushSent = state
-            } catch (e: Exception) {
-                // Tried again when the app next comes to the front.
+            // Not this job's own work: a request on its way must not be cancelled.
+            scope.launch { phoneLock.withLock { ensurePhone() } }
+        }
+    }
+
+    /**
+     * Spec B1: `POST /v1/devices` (kind android) if none is remembered, then
+     * its push address, then once the four settings as they are here. Each
+     * step is remembered, so a failed one is tried again at the next launch
+     * or token. Called holding `phoneLock`.
+     */
+    private suspend fun ensurePhone(again: Boolean = false) {
+        if (demo != null || !signedIn) return
+        val token = Push.lastToken(context) ?: return
+        val uid = auth.session?.uid ?: return
+        try {
+            val id = ownDeviceId ?: run {
+                val name = phoneName(runCatching { Settings.Global.getString(context.contentResolver, Settings.Global.DEVICE_NAME) }.getOrNull(), Build.MODEL ?: "")
+                val made = api.addPhone(name)
+                if (!signedIn || auth.session?.uid != uid) return
+                rememberOwn(uid, made.id)
+                if (devicesLoaded) replace(made)
+                made.id
+            }
+            if (prefs.getString("ownDevicePush", null) != token) {
+                api.putDevicePush(id, token)
+                prefs.edit().putString("ownDevicePush", token).apply()
+            }
+            if (!prefs.getBoolean("ownDeviceSettled", false)) {
+                phoneWrites++
+                val updated = api.updateDevice(id, phoneSettings.change().body())
+                prefs.edit().putBoolean("ownDeviceSettled", true).apply()
+                if (devicesLoaded) replace(updated)
+            }
+        } catch (e: ApiError) {
+            // Removed from another app: made again, with the settings as they are here.
+            if (e.status == 404 && !again) {
+                forgetOwn()
+                ensurePhone(again = true)
+            }
+        } catch (e: AuthError) {
+            if (e.endsSession) signOut()
+        } catch (e: Exception) {
+            // Tried again at the next launch or token.
+        }
+    }
+
+    /**
+     * One change of the four to this phone's device. Without a device yet it
+     * waits here: making the device carries it over. Refused: the local value
+     * goes back (`undo`) and the reason shows.
+     */
+    private fun savePhone(change: DeviceChange, undo: () -> Unit) {
+        if (demo != null || !signedIn) return
+        scope.launch {
+            phoneLock.withLock {
+                val id = ownDeviceId ?: return@withLock
+                // The first PATCH never went: it carries this one too.
+                if (!prefs.getBoolean("ownDeviceSettled", false)) return@withLock ensurePhone()
+                phoneWrites++
+                try {
+                    val updated = api.updateDevice(id, change.body())
+                    if (devicesLoaded) replace(updated)
+                } catch (e: ApiError) {
+                    if (e.status == 404) {
+                        forgetOwn()
+                        ensurePhone()
+                    } else {
+                        undo()
+                        show(saveError(e), failed = true)
+                    }
+                } catch (e: AuthError) {
+                    if (e.endsSession) signOut() else { undo(); show(saveError(e), failed = true) }
+                } catch (e: Exception) {
+                    undo()
+                    show(saveError(e), failed = true)
+                }
             }
         }
     }
 
-    private fun pushState(token: String): String =
-        if (!receiveHere) "$token off" else "$token $acceptAnyone ${if (isPaused) pausedUntil else ""} $quietHours"
+    /** Spec B2: the device's own entry is right; another app may have changed it. */
+    private fun mirror(device: Device) {
+        val there = PhoneSettings.of(device, phoneSettings)
+        if (there.receive != receiveHere) applyReceive(there.receive)
+        if (there.anyone != acceptAnyone) applyAnyone(there.anyone)
+        if (there.quietHours != quietHours) applyQuiet(there.quietHours)
+        if (there.pausedUntil != pausedUntil?.takeIf { isPaused }) applyPaused(there.pausedUntil)
+    }
+
+    private fun rememberOwn(uid: String, id: String) {
+        ownDeviceId = id
+        prefs.edit().putString("ownDevice", OwnDevice.encode(uid, id))
+            .remove("ownDevicePush").putBoolean("ownDeviceSettled", false)
+            // The address the old PUT /v1/push was given: the server drops that phone itself.
+            .remove("pushToken").apply()
+    }
+
+    private fun forgetOwn() {
+        ownDeviceId = null
+        prefs.edit().remove("ownDevice").remove("ownDevicePush").remove("ownDeviceSettled").apply()
+    }
 
     // The book
 
@@ -723,7 +870,7 @@ class AppModel(
             try {
                 api.updateContact(contact.id, close = close)
             } catch (e: Exception) {
-                show(if ((e as? ApiError)?.tooManyClose == true) e.message else tr("Не получилось сохранить"), failed = true)
+                show(if ((e as? ApiError)?.tooManyClose == true) e.message else saveError(e), failed = true)
                 reload()
             }
         }
@@ -783,10 +930,20 @@ class AppModel(
 
     suspend fun loadDevices() {
         if (demo != null || !signedIn) return
+        val own = ownDeviceId
+        val writes = phoneWrites
         try {
             val list = api.devices()
             devicesLoaded = true
             devices = list
+            if (own != null && own == ownDeviceId) {
+                val mine = list.firstOrNull { it.id == own }
+                when {
+                    // Removed from another app: it comes back, made again.
+                    mine == null -> { forgetOwn(); syncPush() }
+                    writes == phoneWrites && !phoneLock.isLocked && prefs.getBoolean("ownDeviceSettled", false) -> mirror(mine)
+                }
+            }
             // Set from another phone or the site: a toy near hears of it now, not at its next link.
             for (device in list) if (device.throughPhone && device.id in toys.near && !device.isApplied) writeSettings(device)
             devicesProblem = null
@@ -825,9 +982,12 @@ class AppModel(
         val before = devices.firstOrNull { it.id == id } ?: return false
         devices = devices.map { if (it.id == id) change.applied(it) else it }
         if (demo != null) return true
+        if (id == ownDeviceId) phoneWrites++
         return try {
             val updated = api.updateDevice(id, change.body())
             devices = devices.map { if (it.id == id) updated else it }
+            // This phone's own card: its switches here follow.
+            if (id == ownDeviceId) mirror(updated)
             // A toy hears of its new name or of what it may do from this phone.
             if (updated.throughPhone) writeSettings(updated)
             true
@@ -836,7 +996,7 @@ class AppModel(
             false
         } catch (e: Exception) {
             devices = devices.map { if (it.id == id) before else it }
-            show(tr("Не получилось сохранить"), failed = true)
+            show(saveError(e), failed = true)
             false
         }
     }
@@ -971,6 +1131,7 @@ class AppModel(
         signInProblem = null
         signedIn = true
         email = auth.session?.email
+        ownDeviceId = OwnDevice.idFor(prefs.getString("ownDevice", null), auth.session?.uid)
         provider = auth.provider
         tab = Tab.Hearts
         if (!prefs.getBoolean("howItWorksSeen", false)) howItWorks = true
@@ -981,13 +1142,12 @@ class AppModel(
         pendingPair?.let { pendingPair = null; openPairing(it) }
     }
 
-    /** «Выйти»: this phone stops taking the account's notifications first, while it still can say so. */
+    /** «Выйти»: this phone's device goes first, while it still can say so (spec B5). */
     suspend fun signOutHere() {
         if (demo == null) {
-            Push.lastToken(context)?.let { token ->
-                pushSync?.cancel()
-                runCatching { api.deletePush(token) }
-            }
+            pushSync?.cancel()
+            ownDeviceId?.let { id -> runCatching { api.deleteDevice(id) } }
+            forgetOwn()
         }
         signOut()
     }
@@ -996,7 +1156,8 @@ class AppModel(
     fun signOut() {
         stream.stop()
         pushSync?.cancel()
-        pushSent = null
+        // Kept for this account (a lost session signs in again); `signOutHere` forgets it.
+        ownDeviceId = null
         cacheSave?.cancel()
         if (demo == null) {
             Push.forget(context)
@@ -1038,12 +1199,15 @@ class AppModel(
         tab = Tab.Hearts
         // Not carried over to whoever signs in here next.
         lastSent = emptyMap()
-        setPaused(null)
+        applyPaused(null)
         markAnyoneSent(null)
     }
 
     suspend fun deleteAccount() {
-        if (demo == null) api.deleteMe()
+        if (demo == null) {
+            api.deleteMe()
+            forgetOwn()
+        }
         signOut()
     }
 
@@ -1093,6 +1257,7 @@ class AppModel(
         loaded = signedIn
         this.devices = devices
         devicesLoaded = signedIn
+        ownDeviceId = Demo.OWN_PHONE.takeIf { id -> devices.any { it.id == id } }
         toys.demoNear(devices.filter { it.throughPhone }.map { it.id })
         this.tab = tab
         this.anyoneSentAt = anyoneSentAt
@@ -1116,6 +1281,9 @@ data class DeviceChange(
     val setsQuietHours: Boolean = false,
     val quietHours: QuietHours? = null,
     val book: DeviceBook? = null,
+    /** Set: `pausedUntil` (null ends the pause); a phone's only. */
+    val setsPause: Boolean = false,
+    val pausedUntil: Instant? = null,
 ) {
     fun body(): JsonObject = buildJsonObject {
         book?.let { put("book", it.toJson()) }
@@ -1123,6 +1291,7 @@ data class DeviceChange(
         capabilities?.let { put("capabilities", kotlinx.serialization.json.JsonArray(it.map { c -> JsonPrimitive(c) })) }
         acceptAnyone?.let { put("accept_anyone", it) }
         if (setsQuietHours) put("quiet_hours", quietHours?.let { json.encodeToJsonElement(QuietHours.serializer(), it) } ?: JsonNull)
+        if (setsPause) put("paused_until", pausedUntil?.let { JsonPrimitive(it.toString()) } ?: JsonNull)
     }
 
     fun applied(device: Device): Device = device.copy(
@@ -1131,5 +1300,6 @@ data class DeviceChange(
         acceptAnyone = acceptAnyone ?: device.acceptAnyone,
         quietHours = if (setsQuietHours) quietHours else device.quietHours,
         book = book ?: device.book,
+        pausedUntil = if (setsPause) pausedUntil?.toString() else device.pausedUntil,
     )
 }
