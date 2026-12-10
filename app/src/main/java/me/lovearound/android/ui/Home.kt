@@ -29,7 +29,9 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.BatteryAlert
 import androidx.compose.material.icons.filled.Bedtime
+import androidx.compose.material.icons.filled.BluetoothDisabled
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HeartBroken
@@ -65,6 +67,11 @@ import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import me.lovearound.android.AppModel
+import me.lovearound.android.Hints
+import me.lovearound.android.agoText
+import me.lovearound.android.blockedTelegram
+import me.lovearound.android.lostDevices
+import me.lovearound.android.throughPhone
 import me.lovearound.android.Palette
 import me.lovearound.android.tr
 
@@ -146,18 +153,50 @@ private fun MyLoveIdRow(model: AppModel, link: String) {
 
 @Composable
 private fun Banners(model: AppModel, askNotifications: () -> Unit) {
+    val context = LocalContext.current
+    fun open(intent: android.content.Intent) { runCatching { context.startActivity(intent) } }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!model.receiveHere) {
             Banner(tr("Этот телефон не получает сердечки."), Icons.Filled.HeartBroken, tr("Включить")) { model.updateReceiveHere(true) }
         } else {
+            val quiet = model.quietHours
             if (model.isPaused) {
                 Banner(tr("{pause}. Сигналы не придут.", "pause" to model.pauseText), Icons.Filled.Bedtime, tr("Снять паузу")) { model.resume() }
+            } else if (quiet != null && model.isQuiet) {
+                Banner(tr("Тихие часы до {time}: сердечки сейчас не придут.", "time" to quiet.to), Icons.Filled.Bedtime)
             }
-            // Takes hearts, but the phone keeps their notifications back.
-            if (!model.notificationsAllowed) {
-                Banner(tr("Уведомления выключены: сердечки видно, только когда приложение открыто."),
-                    Icons.Filled.NotificationsOff, tr("Включить"), askNotifications)
+            // Takes hearts, but the phone keeps them back: no push at all, no
+            // notifications, or no waking the app for one.
+            if (model.noGoogle) {
+                Banner(tr("На этом телефоне нет сервисов Google: сердечки видно, только когда приложение открыто."), Icons.Filled.NotificationsOff)
+            } else {
+                if (!model.notificationsAllowed) {
+                    Banner(tr("Уведомления выключены: сердечки видно, только когда приложение открыто."),
+                        Icons.Filled.NotificationsOff, tr("Включить"), askNotifications)
+                }
+                if (model.backgroundRestricted) {
+                    Banner(tr("Телефон не даёт Love Around работать в фоне: пока приложение закрыто, сердечки не придут."),
+                        Icons.Filled.BatteryAlert, tr("Разрешить")) { open(Hints.appSettings(context)) }
+                }
             }
+            val toys = model.devices.filter { it.throughPhone && it.receives }
+            if (toys.isNotEmpty() && model.bluetoothOff) {
+                Banner(if (toys.size == 1) tr("Bluetooth выключен: «{name}» не получит сердечко.", "name" to toys[0].name)
+                       else tr("Bluetooth выключен: игрушки не получат сердечки."),
+                    Icons.Filled.BluetoothDisabled, tr("Включить")) { open(Hints.bluetoothSettings()) }
+            }
+        }
+        val lost = lostDevices(model.devices)
+        if (lost.size == 1) {
+            val seen = Instant.parse(lost[0].lastSeenAt)
+            Banner(tr("Нет связи с «{name}»: последний раз {ago}.", "name" to lost[0].name, "ago" to agoText(seen)),
+                Icons.Filled.WifiOff, tr("Открыть")) { model.openDevice(lost[0].id) }
+        } else if (lost.size > 1) {
+            Banner(tr("Нет связи с устройствами: {names}.", "names" to lost.joinToString(", ") { it.name }),
+                Icons.Filled.WifiOff, tr("Открыть")) { model.tab = AppModel.Tab.Toys }
+        }
+        blockedTelegram(model.devices)?.let { telegram ->
+            Banner(tr("Telegram не получает сердечки: бот заблокирован."), Icons.Filled.HeartBroken, tr("Открыть")) { model.openDevice(telegram.id) }
         }
         if (model.offline) {
             Banner(tr("Нет связи с сервером, сигналы сейчас не приходят. Переподключаемся…"), Icons.Filled.WifiOff)

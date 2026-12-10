@@ -116,6 +116,8 @@ dependencies {
     implementation("androidx.credentials:credentials-play-services-auth:1.5.0")
     implementation("com.google.android.libraries.identity.googleid:googleid:1.1.1")
     implementation("com.google.firebase:firebase-messaging:25.0.1")
+    // Already there through Firebase; named for GoogleApiAvailability (the «нет сервисов Google» hint).
+    implementation("com.google.android.gms:play-services-base:18.5.0")
 
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     // Setup of a board over Bluetooth: Espressif's Wi-Fi provisioning

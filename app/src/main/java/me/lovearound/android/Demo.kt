@@ -19,7 +19,7 @@ class Demo(val name: String) {
         /** The made-up list's phone that is this one («это устройство»). */
         const val OWN_PHONE = "a1"
 
-        val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere", "notifyOff",
+        val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere", "notifyOff", "hints", "noGoogle",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
             "deviceParts", "light", "button", "toy", "deviceBook", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
@@ -117,6 +117,18 @@ class Demo(val name: String) {
             "paused" -> model.demoSet(signedIn = true, contacts = people, pausedUntil = AppModel.FOREVER)
             "offHere" -> model.demoSet(signedIn = true, contacts = people, receiveHere = false)
             "notifyOff" -> model.demoSet(signedIn = true, contacts = people, notificationsAllowed = false)
+            // Every hint at once but the notifications': quiet hours now, battery, Bluetooth, a lamp gone quiet, Telegram blocked.
+            "hints" -> {
+                val now = java.time.LocalTime.now()
+                val fmt = java.time.format.DateTimeFormatter.ofPattern("HH:mm")
+                val quiet = QuietHours(now.minusHours(1).format(fmt), now.plusHours(2).format(fmt), ZoneId.systemDefault().id)
+                val lost = allDevices.map {
+                    if (it.id == "d2") it.copy(online = false, lastSeenAt = Instant.now().minusSeconds(9 * 3600).toString()) else it
+                }
+                model.demoSet(signedIn = true, contacts = people, devices = lost, quietHours = quiet,
+                    backgroundRestricted = true, bluetoothOff = true)
+            }
+            "noGoogle" -> model.demoSet(signedIn = true, contacts = people, noGoogle = true, notificationsAllowed = false)
             "signal" -> {
                 model.demoSet(signedIn = true, contacts = people)
                 model.scope.launch { delay(400); model.showSignal() }

@@ -223,6 +223,12 @@ class AppModel(
     /** The device cards open in «Устройства», by id, and a sub-page after a slash. */
     var toysPath by mutableStateOf<List<String>>(emptyList())
 
+    /** A device's card, from a hint on the home screen. */
+    fun openDevice(id: String) {
+        tab = Tab.Toys
+        toysPath = listOf(id)
+    }
+
     var toast by mutableStateOf<Toast?>(null); private set
     var outgoing by mutableStateOf<Outgoing?>(null); private set
     var justSent by mutableStateOf<String?>(null); private set
@@ -256,6 +262,14 @@ class AppModel(
     var vibrates by mutableStateOf(NotifyLook.vibrates(context)); private set
     /** Android's notification permission, as last seen. */
     var notificationsAllowed by mutableStateOf(demo != null || Push.allowed(context)); private set
+    /** Battery settings forbid the app to wake for a heart (Hints). */
+    var backgroundRestricted by mutableStateOf(demo == null && Hints.backgroundRestricted(context)); private set
+    /** No Google Play services on this phone: no push at all. */
+    var noGoogle by mutableStateOf(demo == null && Hints.noGoogle(context)); private set
+    /** Made-up screens only: Bluetooth off for the hint. */
+    private var demoBluetoothOff by mutableStateOf(false)
+    /** Toys this phone talks for can't be reached: Bluetooth is off. */
+    val bluetoothOff: Boolean get() = demoBluetoothOff || toys.radio == ToyCenter.Radio.Off
 
     /** When each contact last got a signal from here: the book puts them first. */
     private var lastSent: Map<String, Long> = prefs.getString("lastSent", null)?.let {
@@ -654,6 +668,8 @@ class AppModel(
     fun refreshPush() {
         if (demo != null || !signedIn) return
         notificationsAllowed = Push.allowed(context)
+        backgroundRestricted = Hints.backgroundRestricted(context)
+        noGoogle = Hints.noGoogle(context)
         if (!notificationsAllowed && receiveHere && !prefs.getBoolean("notifyIntroSeen", false) && !howItWorks) {
             notifyIntro = true
         }
@@ -1248,7 +1264,8 @@ class AppModel(
         signedIn: Boolean, contacts: List<Contact>, devices: List<Device> = emptyList(), tab: Tab = Tab.Hearts,
         anyoneSentAt: Instant? = null, pausedUntil: Instant? = null, receiveHere: Boolean = true,
         quietHours: QuietHours? = null, starting: Boolean = false, sharedLoveId: Boolean = false,
-        notificationsAllowed: Boolean = true,
+        notificationsAllowed: Boolean = true, backgroundRestricted: Boolean = false, noGoogle: Boolean = false,
+        bluetoothOff: Boolean = false,
     ) {
         this.signedIn = signedIn
         email = if (signedIn) "anna@example.com" else null
@@ -1268,6 +1285,9 @@ class AppModel(
         this.starting = starting || (signedIn && contacts.isEmpty())
         this.sharedLoveId = sharedLoveId
         this.notificationsAllowed = notificationsAllowed
+        this.backgroundRestricted = backgroundRestricted
+        this.noGoogle = noGoogle
+        demoBluetoothOff = bluetoothOff
     }
 
     fun demoShowNotifyIntro() { notifyIntro = true }
