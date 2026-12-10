@@ -19,7 +19,7 @@ class Demo(val name: String) {
         /** The made-up list's phone that is this one («это устройство»). */
         const val OWN_PHONE = "a1"
 
-        val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere",
+        val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere", "notifyOff",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
             "deviceParts", "light", "button", "toy", "deviceBook", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
@@ -116,6 +116,7 @@ class Demo(val name: String) {
             "how" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowHowItWorks() }
             "paused" -> model.demoSet(signedIn = true, contacts = people, pausedUntil = AppModel.FOREVER)
             "offHere" -> model.demoSet(signedIn = true, contacts = people, receiveHere = false)
+            "notifyOff" -> model.demoSet(signedIn = true, contacts = people, notificationsAllowed = false)
             "signal" -> {
                 model.demoSet(signedIn = true, contacts = people)
                 model.scope.launch { delay(400); model.showSignal() }

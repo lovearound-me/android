@@ -124,7 +124,7 @@ private fun MainTabs(model: AppModel, askNotifications: () -> Unit) {
         Box(Modifier.fillMaxSize().padding(padding).statusBarsPadding()) {
             if (model.tab != AppModel.Tab.Hearts) androidx.activity.compose.BackHandler { model.tab = AppModel.Tab.Hearts }
             when (model.tab) {
-                AppModel.Tab.Hearts -> HomeScreen(model)
+                AppModel.Tab.Hearts -> HomeScreen(model, askNotifications)
                 AppModel.Tab.Book -> BookScreen(model)
                 AppModel.Tab.Toys -> ToysScreen(model)
                 AppModel.Tab.Settings -> SettingsScreen(model, askNotifications)

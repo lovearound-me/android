@@ -69,8 +69,13 @@ class MainActivity : ComponentActivity() {
         intent.data?.let { model.handle(it) }
     }
 
+    /** Android's question while it can still be asked, otherwise the phone's notification settings. */
     private fun askNotifications() {
-        if (Build.VERSION.SDK_INT >= 33) askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        else model.notificationsAnswered()
+        if (Push.canAsk(this)) {
+            Push.markAsked(this)
+            askPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            try { startActivity(Push.settingsIntent(this)) } catch (e: Exception) { model.notificationsAnswered() }
+        }
     }
 }

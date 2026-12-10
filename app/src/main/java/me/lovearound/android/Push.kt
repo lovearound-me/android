@@ -58,11 +58,46 @@ object Push {
         })
     }
 
+    /** A heart can show: the permission, the app's notifications and the channel a heart goes to are all on. */
     fun allowed(context: Context): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return false
-        return NotificationManagerCompat.from(context).areNotificationsEnabled()
+        if (!permitted(context)) return false
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) return false
+        return !channelOff(context)
     }
+
+    private fun permitted(context: Context) = Build.VERSION.SDK_INT < 33 ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+
+    private fun channel(context: Context) = if (NotifyLook.vibrates(context)) CHANNEL else QUIET_CHANNEL
+
+    /** «Сердечки» (or the quiet one) switched off on its own in the phone's settings. */
+    private fun channelOff(context: Context): Boolean =
+        context.getSystemService(NotificationManager::class.java)
+            ?.getNotificationChannel(channel(context))?.importance == NotificationManager.IMPORTANCE_NONE
+
+    /**
+     * Android's own question can still be put: never asked yet, or once
+     * declined. After that Android stays silent and only its settings help.
+     */
+    fun canAsk(activity: android.app.Activity): Boolean {
+        if (Build.VERSION.SDK_INT < 33 || permitted(activity)) return false
+        val asked = activity.getSharedPreferences(PREFS, Context.MODE_PRIVATE).getBoolean("asked", false)
+        return !asked || activity.shouldShowRequestPermissionRationale(Manifest.permission.POST_NOTIFICATIONS)
+    }
+
+    fun markAsked(context: Context) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putBoolean("asked", true).apply()
+    }
+
+    /** The phone's settings page where they are off: the channel's, or the app's. */
+    fun settingsIntent(context: Context): Intent =
+        if (permitted(context) && NotificationManagerCompat.from(context).areNotificationsEnabled() && channelOff(context))
+            Intent(android.provider.Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                .putExtra(android.provider.Settings.EXTRA_CHANNEL_ID, channel(context))
+        else
+            Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
 
     /** The token, once Firebase gives it; kept for signing out. */
     fun token(done: () -> Unit) {

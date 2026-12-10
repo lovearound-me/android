@@ -1248,6 +1248,7 @@ class AppModel(
         signedIn: Boolean, contacts: List<Contact>, devices: List<Device> = emptyList(), tab: Tab = Tab.Hearts,
         anyoneSentAt: Instant? = null, pausedUntil: Instant? = null, receiveHere: Boolean = true,
         quietHours: QuietHours? = null, starting: Boolean = false, sharedLoveId: Boolean = false,
+        notificationsAllowed: Boolean = true,
     ) {
         this.signedIn = signedIn
         email = if (signedIn) "anna@example.com" else null
@@ -1266,6 +1267,7 @@ class AppModel(
         this.quietHours = quietHours
         this.starting = starting || (signedIn && contacts.isEmpty())
         this.sharedLoveId = sharedLoveId
+        this.notificationsAllowed = notificationsAllowed
     }
 
     fun demoShowNotifyIntro() { notifyIntro = true }

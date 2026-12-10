@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.HeartBroken
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -74,7 +75,7 @@ import me.lovearound.android.tr
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HomeScreen(model: AppModel) {
+fun HomeScreen(model: AppModel, askNotifications: () -> Unit = {}) {
     val scope = rememberCoroutineScope()
     var refreshing by remember { mutableStateOf(false) }
     PullToRefreshBox(refreshing, onRefresh = {
@@ -91,7 +92,7 @@ fun HomeScreen(model: AppModel) {
                     Spacer(Modifier.width(8.dp))
                     Text("Love Around", color = C.ink, fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
-                Banners(model)
+                Banners(model, askNotifications)
                 Circles(model)
                 AnimatedVisibility(model.showsStart, enter = fadeIn(), exit = fadeOut()) { StartCard(model) }
                 if (model.contacts.isNotEmpty()) {
@@ -144,12 +145,19 @@ private fun MyLoveIdRow(model: AppModel, link: String) {
 }
 
 @Composable
-private fun Banners(model: AppModel) {
+private fun Banners(model: AppModel, askNotifications: () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         if (!model.receiveHere) {
             Banner(tr("Этот телефон не получает сердечки."), Icons.Filled.HeartBroken, tr("Включить")) { model.updateReceiveHere(true) }
-        } else if (model.isPaused) {
-            Banner(tr("{pause}. Сигналы не придут.", "pause" to model.pauseText), Icons.Filled.Bedtime, tr("Снять паузу")) { model.resume() }
+        } else {
+            if (model.isPaused) {
+                Banner(tr("{pause}. Сигналы не придут.", "pause" to model.pauseText), Icons.Filled.Bedtime, tr("Снять паузу")) { model.resume() }
+            }
+            // Takes hearts, but the phone keeps their notifications back.
+            if (!model.notificationsAllowed) {
+                Banner(tr("Уведомления выключены: сердечки видно, только когда приложение открыто."),
+                    Icons.Filled.NotificationsOff, tr("Включить"), askNotifications)
+            }
         }
         if (model.offline) {
             Banner(tr("Нет связи с сервером, сигналы сейчас не приходят. Переподключаемся…"), Icons.Filled.WifiOff)
