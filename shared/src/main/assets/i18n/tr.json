@@ -324,6 +324,7 @@
   "Подключай только свои устройства. Если код тебе прислали, не вводи его.": "Yalnızca kendi cihazlarını bağla. Kodu sana biri gönderdiyse girme.",
   "Подключай только своё устройство, которое стоит перед тобой.": "Yalnızca kendi cihazını, önünde duranı bağla.",
   "Подключено": "Bağlandı",
+  "Подключи заново по коду": "Kodla yeniden bağla",
   "Подключилось к Wi-Fi": "Wi-Fi’ye bağlandı",
   "Подключилось к {name}": "{name} ağına bağlandı",
   "Подключить": "Bağla",

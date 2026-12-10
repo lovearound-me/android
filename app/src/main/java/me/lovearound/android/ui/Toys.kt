@@ -433,7 +433,11 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                     TextButton({
                         confirmingToken = false
                         scope.launch {
-                            try { token = model.newDeviceToken(device) } catch (e: Exception) { model.show(tr("Не получилось, попробуй ещё раз"), failed = true) }
+                            try { token = model.newDeviceToken(device) } catch (e: Exception) {
+                                // A device paired by code has no token to renew; a limit says when.
+                                val known = e is ApiError && (e.kind == "no_token" || e.status == 429)
+                                model.show(if (known) e.message else tr("Не получилось, попробуй ещё раз"), failed = true)
+                            }
                         }
                     }) { Text(tr("Выпустить"), color = C.danger) }
                 },

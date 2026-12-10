@@ -21,6 +21,8 @@ class PhoneDeviceTest {
     // C. The 429 message
 
     @Test fun tooManyWaitsAMinuteAFewMinutesOrAnHour() {
+        assertEquals("Подключи заново по коду", ApiError.Status(409, "no token", "no_token").message)
+        assertEquals("Устройств уже много, отключи лишние", ApiError.Status(409, "too many devices", "too_many_devices").message)
         assertEquals("Слишком много попыток, попробуй через минуту", tooManyText(1))
         assertEquals("Слишком много попыток, попробуй через минуту", tooManyText(90))
         assertEquals("Слишком много попыток, попробуй через несколько минут", tooManyText(91))

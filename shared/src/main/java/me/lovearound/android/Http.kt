@@ -31,6 +31,8 @@ sealed class ApiError : Exception() {
             if (s.code == 400 && s.reason == "code") return tr("Не похоже на ссылку-приглашение")
             if (s.reason == "book_full") return tr("В списке уже 200 человек")
             if (tooManyClose) return tr("Рядом уже 12 человек: сначала убери кого-нибудь.")
+            if (s.reason == "no_token") return tr("Подключи заново по коду")
+            if (s.reason == "too_many_devices") return tr("Устройств уже много, отключи лишние")
             return when (s.code) {
                 401 -> tr("Сервер не принял вход, попробуй чуть позже")
                 404 -> tr("Не нашли")
