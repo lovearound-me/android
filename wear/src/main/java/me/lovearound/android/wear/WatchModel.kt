@@ -14,6 +14,7 @@ import me.lovearound.android.ApiError
 import me.lovearound.android.Contact
 import me.lovearound.android.WidgetData
 import me.lovearound.android.tr
+import me.lovearound.android.tooManyText
 import kotlin.random.Random
 
 /** What a bubble, circle or line sends to: «Кому-нибудь на свете» or a person. */
@@ -136,7 +137,7 @@ class WatchModel(private val context: Context, val demo: WatchDemo?) {
         val code = try {
             WatchApi.startPairing()
         } catch (e: ApiError) {
-            pairingError = if (e.status == 429) tr("Слишком много кодов. Попробуй через час.") else tr("Нет связи, проверь интернет")
+            pairingError = pairingErrorText(e)
             return
         } catch (e: Exception) {
             pairingError = tr("Нет связи, проверь интернет")
@@ -434,3 +435,7 @@ class WatchModel(private val context: Context, val demo: WatchDemo?) {
         this.screen = screen
     }
 }
+
+/** Asking for a code refused: a limit says when to try again (by the server's wait), else the network. */
+internal fun pairingErrorText(e: ApiError): String =
+    if (e.status == 429) tooManyText(e.retryAfter) else tr("Нет связи, проверь интернет")

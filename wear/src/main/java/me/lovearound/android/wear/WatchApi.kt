@@ -18,6 +18,7 @@ import me.lovearound.android.Config
 import me.lovearound.android.Contact
 import me.lovearound.android.http
 import me.lovearound.android.json
+import me.lovearound.android.retryAfterOf
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -139,10 +140,7 @@ class WatchApi(private val token: String) {
 
         private fun check(status: Int, text: String) {
             if (status in 200..299) return
-            val error = try {
-                json.parseToJsonElement(text).jsonObject["error"]?.jsonPrimitive?.content ?: ""
-            } catch (e: Exception) { "" }
-            throw ApiError.Status(status, error)
+            throw errorOf(status, text)
         }
 
         private suspend fun raw(method: String, path: String, bearer: String?, body: JsonElement?): Pair<Int, String> =
@@ -158,4 +156,11 @@ class WatchApi(private val token: String) {
                 }
             }
     }
+}
+
+/** A refusal as the server words it: its text, its code and, for a limit, the seconds to wait. */
+internal fun errorOf(status: Int, text: String): ApiError.Status {
+    val body = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
+    val field = { name: String -> (body?.get(name) as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "" }
+    return ApiError.Status(status, field("error"), field("code"), retryAfterOf(body, null))
 }
