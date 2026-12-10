@@ -19,7 +19,7 @@ class Demo(val name: String) {
         val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
-            "deviceParts", "light", "button", "toy", "deviceBook",
+            "deviceParts", "light", "button", "toy", "deviceBook", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
             "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start")
 
         /** A made-up name: the Russian one in Russian, the English one elsewhere. */
@@ -40,7 +40,7 @@ class Demo(val name: String) {
 
         val devices: List<Device>
             get() = listOf(
-                Device("d1", "watch", "Galaxy Watch", listOf("receive", "send"),
+                Device("d1", "wearos", "Galaxy Watch", listOf("receive", "send"),
                     Instant.now().minusSeconds(300).toString(), listOf("receive", "send")),
                 Device("d2", "lamp", said("Котик на полке", "Kitty on the shelf"), listOf("receive"),
                     Instant.now().minusSeconds(7200).toString(), listOf("receive"), acceptAnyone = true,
@@ -81,7 +81,19 @@ class Demo(val name: String) {
             applied = "demo0", battery = 64)
 
         /** The made-up devices with the two that say what they are made of. */
-        val allDevices: List<Device> get() = devices + ring() + band()
+        /** What signs in as the person: phones, computers, Telegram (each kind's card). */
+        val apps: List<Device>
+            get() = listOf(
+                Device("a1", "android", "Android", listOf("receive"), Instant.now().minusSeconds(60).toString(), listOf("receive"), acceptAnyone = true),
+                Device("a2", "ios", "iPhone", listOf("receive"), Instant.now().minusSeconds(7200).toString(), listOf("receive"), acceptAnyone = true,
+                    quietHours = QuietHours("23:00", "08:00", ZoneId.systemDefault().id),
+                    pausedUntil = Instant.now().plusSeconds(4 * 3600).toString()),
+                Device("a3", "macos", "MacBook", listOf("receive"), Instant.now().minusSeconds(30).toString(), listOf("receive"), acceptAnyone = true, online = true),
+                Device("a4", "windows", said("Рабочий ноутбук", "Work laptop"), listOf("receive"), Instant.now().minusSeconds(86400).toString(), listOf("receive"), online = false),
+                Device("a5", "telegram", "Telegram", emptyList(), null, listOf("receive"), acceptAnyone = true, blocked = true),
+            )
+
+        val allDevices: List<Device> get() = apps + devices + ring() + band()
     }
 
     fun apply(model: AppModel) {
@@ -132,6 +144,10 @@ class Demo(val name: String) {
             "device", "deviceWho", "deviceDoes" -> {
                 model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys)
                 model.toysPath = listOf("d2") + when (name) { "deviceWho" -> listOf("d2/who"); "deviceDoes" -> listOf("d2/does"); else -> emptyList() }
+            }
+            "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch" -> {
+                model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
+                model.toysPath = listOf(when (name) { "devicePhone" -> "a2"; "deviceComputer" -> "a3"; "deviceTelegram" -> "a5"; else -> "d1" })
             }
             "deviceBoard" -> {
                 model.demoSet(signedIn = true, contacts = people, devices = devices, tab = AppModel.Tab.Toys)

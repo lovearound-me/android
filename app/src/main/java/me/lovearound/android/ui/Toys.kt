@@ -41,6 +41,12 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.TableRestaurant
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.DesktopWindows
+import androidx.compose.material.icons.filled.DeviceUnknown
+import androidx.compose.material.icons.filled.LaptopMac
+import androidx.compose.material.icons.filled.PhoneAndroid
+import androidx.compose.material.icons.filled.PhoneIphone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -84,6 +90,22 @@ import me.lovearound.android.Catalog
 import me.lovearound.android.Config
 import me.lovearound.android.Device
 import me.lovearound.android.DeviceChange
+import me.lovearound.android.CardSection
+import me.lovearound.android.DeviceGroup
+import me.lovearound.android.KindIcon
+import me.lovearound.android.Removal
+import me.lovearound.android.agoText
+import me.lovearound.android.groups
+import me.lovearound.android.hhmm
+import me.lovearound.android.isComputer
+import me.lovearound.android.isPhone
+import me.lovearound.android.isTelegram
+import me.lovearound.android.isWatch
+import me.lovearound.android.kindInfo
+import me.lovearound.android.pausedTill
+import me.lovearound.android.removal
+import me.lovearound.android.sections
+import me.lovearound.android.statusLine
 import me.lovearound.android.PairingCard
 import me.lovearound.android.QuietHours
 import me.lovearound.android.bluetoothSetup
@@ -130,29 +152,19 @@ fun ToysScreen(model: AppModel) {
         modifier = Modifier.fillMaxSize().background(C.paper)) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
             Text(tr("Устройства"), color = C.ink, fontSize = 30.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(start = 4.dp, top = 4.dp))
-            Text(tr("Лампа или своя плата, которая светится, когда о тебе думают, или отправляет сердечко по кнопке."),
+            Text(tr("Всё, куда приходят твои сердечки: приложения, часы, лампы и Telegram."),
                 color = C.muted, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 4.dp))
-            Group(header = tr("Устройства")) {
-                when {
-                    model.devicesProblem != null -> GroupRow { Text(model.devicesProblem!!, color = C.danger) }
-                    !model.devicesLoaded -> GroupRow { CircularProgressIndicator(color = C.link, modifier = Modifier.size(22.dp)) }
-                    model.devices.isEmpty() -> GroupRow { Text(tr("Пока ни одного."), color = C.muted) }
-                }
-                model.devices.forEachIndexed { i, device ->
-                    if (i > 0) RowDivider()
-                    GroupRow(onClick = { model.toysPath = model.toysPath + device.id }) {
-                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.well), contentAlignment = Alignment.Center) {
-                            Icon(if (device.about == null) deviceIcon(device.kind) else Icons.Filled.FavoriteBorder, null, tint = C.ink, modifier = Modifier.size(22.dp))
-                        }
-                        Spacer(Modifier.width(14.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(device.name, color = C.ink, fontSize = 17.sp)
-                            Text(doesLine(device) + when {
-                                device.throughPhone -> " · " + tr("через телефон")
-                                device.online == true -> " · " + tr("в сети")
-                                else -> seen(device)
-                            }, color = C.muted, fontSize = 13.sp)
-                        }
+            when {
+                model.devicesProblem != null -> Group { GroupRow { Text(model.devicesProblem!!, color = C.danger) } }
+                !model.devicesLoaded -> Group { GroupRow { CircularProgressIndicator(color = C.link, modifier = Modifier.size(22.dp)) } }
+                model.devices.isEmpty() -> Group(header = tr("Устройства")) { GroupRow { Text(tr("Пока ни одного."), color = C.muted) } }
+            }
+            groups(model.devices).forEach { (group, devices) ->
+                Group(header = if (group == DeviceGroup.Apps) tr("Приложения") else tr("Часы, лампы, платы"),
+                    footer = if (group == DeviceGroup.Apps) tr("Входят под твоим аккаунтом, токена у них нет.") else null) {
+                    devices.forEachIndexed { i, device ->
+                        if (i > 0) RowDivider()
+                        DeviceRow(model, device)
                     }
                 }
             }
@@ -172,18 +184,38 @@ fun ToysScreen(model: AppModel) {
     }
 }
 
-fun deviceIcon(kind: String?): ImageVector = when (kind) {
-    "watch" -> Icons.Filled.Watch
-    "lamp" -> Icons.Filled.TableRestaurant
-    "custom" -> Icons.Filled.Memory
-    else -> Icons.Filled.Lightbulb
+fun deviceIcon(kind: String?): ImageVector = when (kindInfo(kind).icon) {
+    KindIcon.Phone -> if (kind == "ios") Icons.Filled.PhoneIphone else Icons.Filled.PhoneAndroid
+    KindIcon.Watch -> Icons.Filled.Watch
+    KindIcon.Laptop -> Icons.Filled.LaptopMac
+    KindIcon.Monitor -> Icons.Filled.DesktopWindows
+    KindIcon.Telegram -> Icons.AutoMirrored.Filled.Send
+    KindIcon.Lamp -> Icons.Filled.TableRestaurant
+    KindIcon.Board -> Icons.Filled.Memory
+    KindIcon.Chip -> Icons.Filled.DeviceUnknown
 }
 
-fun kindName(kind: String?): String = when (kind) {
-    "watch" -> tr("Часы")
-    "lamp" -> tr("Лампа")
-    "custom" -> tr("Своя плата")
-    else -> tr("Устройство")
+fun kindName(kind: String?): String = kindInfo(kind).name
+
+/** A row of «Устройства»: the icon, the name, «<kind> · <status>». */
+@Composable
+private fun DeviceRow(model: AppModel, device: Device) {
+    GroupRow(onClick = { model.toysPath = model.toysPath + device.id }) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(10.dp)).background(C.well), contentAlignment = Alignment.Center) {
+            Icon(if (device.about == null) deviceIcon(device.kind) else Icons.Filled.FavoriteBorder, null, tint = C.ink, modifier = Modifier.size(22.dp))
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(device.name, color = C.ink, fontSize = 17.sp)
+            val line = when {
+                kindInfo(device.kind).group == DeviceGroup.Apps || device.isWatch -> kindName(device.kind) + " · " + statusLine(device)
+                device.throughPhone -> kindName(device.kind) + " · " + tr("через телефон")
+                device.online == true -> kindName(device.kind) + " · " + tr("в сети")
+                else -> kindName(device.kind) + seen(device)
+            }
+            Text(line, color = if (device.blocked == true) C.danger else C.muted, fontSize = 13.sp)
+        }
+    }
 }
 
 /** « · был онлайн 5 минут назад», or that it never connected. */
@@ -215,7 +247,22 @@ fun doesLine(device: Device): String = when {
 @Composable
 private fun StatusLine(model: AppModel, device: Device) {
     if (device.about == null && !device.bluetoothSetup) {
-        Text(kindName(device.kind) + seen(device), color = C.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        val line = when {
+            device.isTelegram -> tr("Чат с ботом Love Around")
+            device.isPhone -> kindName(device.kind) + (device.lastSeenAt?.let { runCatching { Instant.parse(it) }.getOrNull() }
+                ?.let { " · " + tr("приложение открывали {ago}", "ago" to agoText(it)) } ?: "")
+            device.isComputer -> kindName(device.kind) + " · " + statusLine(device)
+            device.isWatch -> kindName(device.kind) + " · " + tr("сердечки приходят уведомлением")
+            else -> kindName(device.kind) + seen(device)
+        }
+        if (device.isComputer && device.online == true) {
+            Text(buildAnnotatedString {
+                withStyle(SpanStyle(color = C.muted)) { append(kindName(device.kind) + " · ") }
+                withStyle(SpanStyle(color = C.ok)) { append("● " + tr("в сети")) }
+            }, fontSize = 14.sp, textAlign = TextAlign.Center)
+        } else {
+            Text(line, color = C.muted, fontSize = 14.sp, textAlign = TextAlign.Center)
+        }
         return
     }
     val rest = mutableListOf<String>()
@@ -268,6 +315,10 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                 Text(device.name, color = C.ink, fontSize = 25.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
                 StatusLine(model, device)
             }
+            if (kindInfo(device.kind).group == DeviceGroup.Apps) {
+                AppCardBody(model, device) { removing = true }
+                return@Column
+            }
             val about = device.about
             if (about != null && about.shownParts.isNotEmpty()) {
                 Group(header = tr("Как встречает сердечко")) {
@@ -282,6 +333,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
             Group(header = if (about != null) tr("Кто и когда") else null,
                 footer = when {
                     device.throughPhone -> tr("Игрушка получает то же, что уведомления этого телефона: тихие часы и «кому-нибудь на свете» меняются в настройках приложения.")
+                    device.isWatch -> null
                     about == null -> tr("Устройство не рассказало, что в нём можно настроить")
                     else -> null
                 }) {
@@ -291,7 +343,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                 } else {
                     SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), reachLine(device), { model.toysPath = model.toysPath + "$id/who" })
                 }
-                if (about != null && device.may("send")) {
+                if (CardSection.Book in sections(device)) {
                     RowDivider()
                     SettingsRow(Icons.Filled.Group, C.indigo, tr("Кто в списке"), bookLine(device), { model.toysPath = model.toysPath + "$id/book" })
                 }
@@ -324,7 +376,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                     }
                 }
             }
-            if (!device.paired) {
+            if (CardSection.Token in sections(device)) {
                 Group(footer = tr("Токен показывают один раз. Потерялся — выпусти новый: старый перестанет работать сразу, и новый надо будет вставить в прошивку.")) {
                     GroupRow(onClick = { confirmingToken = true }) {
                         Icon(Icons.Filled.Refresh, null, tint = C.link); Spacer(Modifier.width(12.dp))
@@ -343,6 +395,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                 }
             }
             Group(footer = when {
+                device.isWatch -> tr("Вернуть их можно по коду с экрана часов.")
                 device.bluetoothSetup -> tr("Вернуть его можно через «Подключить устройство» → «Рядом, по Bluetooth».")
                 device.paired -> tr("Вернуть его можно по коду с экрана устройства.")
                 else -> null
@@ -371,11 +424,71 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                 dismissButton = { TextButton({ confirmingToken = false }) { Text(tr("Отмена"), color = C.ink) } })
         }
         if (removing) {
+            val how = removal(device)
             AlertDialog({ removing = false }, containerColor = C.paper,
-                title = { Text(tr("Отключить {name}?", "name" to device.name)) },
-                text = { Text(tr("Оно перестанет получать и отправлять сердечки. Подключить снова можно в любой момент.")) },
-                confirmButton = { TextButton({ removing = false; scope.launch { model.removeDevice(device) } }) { Text(tr("Отключить"), color = C.danger) } },
+                title = { Text(when (how) {
+                    Removal.Hide -> tr("Убрать «{name}» из списка?", "name" to device.name)
+                    Removal.Unlink -> tr("Отвязать Telegram?")
+                    Removal.Disconnect -> tr("Отключить {name}?", "name" to device.name)
+                }) },
+                text = { Text(when (how) {
+                    Removal.Hide -> removalNote(device)
+                    Removal.Unlink -> tr("Бот забудет этот чат. Привязать снова можно в самом боте.")
+                    Removal.Disconnect -> tr("Оно перестанет получать и отправлять сердечки. Подключить снова можно в любой момент.")
+                }) },
+                confirmButton = { TextButton({ removing = false; scope.launch { model.removeDevice(device) } }) {
+                    Text(when (how) { Removal.Hide -> tr("Убрать из списка"); Removal.Unlink -> tr("Отвязать Telegram"); Removal.Disconnect -> tr("Отключить") }, color = C.danger)
+                } },
                 dismissButton = { TextButton({ removing = false }) { Text(tr("Отмена"), color = C.ink) } })
+        }
+    }
+}
+
+/** Why a phone or a computer taken off the list comes back. */
+private fun removalNote(device: Device): String =
+    if (device.isComputer) tr("Пока на нём открыто приложение, он вернётся. Чтобы сердечки сюда не приходили, выключи «Получать сердечки».")
+    else tr("Он вернётся, когда на нём снова откроют приложение. Чтобы сердечки туда не приходили, выключи «Получать сердечки».")
+
+/**
+ * The card of a phone, a computer or Telegram: they sign in as the person, so there is only
+ * whether hearts come, who can reach them and the name; the pause and the blocked bot are said.
+ */
+@Composable
+private fun AppCardBody(model: AppModel, device: Device, onRemove: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val id = device.id
+    pausedTill(device)?.let { till ->
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Text(tr("На паузе до {time} · снять можно на нём", "time" to hhmm(till)), color = C.heart, fontSize = 14.sp,
+                modifier = Modifier.clip(RoundedCornerShape(50)).background(C.heartSoft).padding(horizontal = 12.dp, vertical = 5.dp))
+        }
+    }
+    if (device.isTelegram && device.blocked == true) {
+        Text(tr("Бот заблокирован, поэтому сердечки не приходят. Разблокируй его в Telegram и включи «Получать сердечки»."),
+            color = C.danger, fontSize = 14.sp,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(C.dangerSoft).padding(12.dp))
+    }
+    Group(header = tr("Кто и когда"), footer = when {
+        device.isTelegram -> tr("В боте видна вся книга. Telegram у аккаунта один.")
+        device.isComputer -> tr("Это общее с другими твоими приложениями: поменяешь здесь — поменяется и на телефоне. Звук, число сердечек, спокойный режим и язык — только на этом компьютере.")
+        else -> tr("На телефоне видна вся книга. Звук и вибрация — в настройках самого телефона.")
+    }) {
+        SwitchRow(tr("Получать сердечки"), device.receives, { on ->
+            scope.launch { model.changeDevice(id, DeviceChange(capabilities = if (on) listOf("receive") else emptyList())) }
+        }, sub = when {
+            device.isTelegram -> tr("Сообщением от бота")
+            device.isComputer -> tr("По краям экрана этого компьютера")
+            else -> tr("Уведомлением на этот телефон")
+        })
+        RowDivider()
+        SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), reachLine(device), { model.toysPath = model.toysPath + "$id/who" })
+        RowDivider()
+        SettingsRow(Icons.Filled.Edit, C.muted, tr("Название"), device.name, { model.toysPath = model.toysPath + "$id/name" })
+    }
+    val how = removal(device)
+    Group(footer = if (how == Removal.Unlink) tr("Бот забудет этот чат. Привязать снова можно в самом боте.") else removalNote(device)) {
+        GroupRow(onClick = onRemove) {
+            Text(if (how == Removal.Unlink) tr("Отвязать Telegram") else tr("Убрать из списка"), color = C.danger, fontSize = 16.sp)
         }
     }
 }

@@ -39,7 +39,7 @@ data class Contact(
     val isClose: Boolean get() = close ?: false
 }
 
-/** One of the person's own devices: a watch, a lamp, a board. */
+/** One of the person's own devices: a phone, a computer, Telegram, a watch, a lamp, a board. */
 @Serializable
 data class Device(
     val id: String,
@@ -66,6 +66,10 @@ data class Device(
     val values: PartValues? = null,
     val applied: String? = null,
     val battery: Int? = null,
+    /** A phone's pause, RFC 3339; only the phone itself changes it. */
+    @SerialName("paused_until") val pausedUntil: String? = null,
+    /** Telegram: receiving is off because the person blocked the bot. */
+    val blocked: Boolean? = null,
 ) {
     val receives: Boolean get() = "receive" in capabilities
     val sends: Boolean get() = "send" in capabilities
