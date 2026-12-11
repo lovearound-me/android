@@ -423,7 +423,8 @@ class AppModel(
             if (e.endsSession) signOut()
             else if (!loaded) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
         } catch (e: Exception) {
-            if (!loaded) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
+            // A 403 email_not_verified brings «Проверь почту» (api.onNotVerified): no other word.
+            if (!loaded && !(e is ApiError && e.notVerified)) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
         }
     }
 
