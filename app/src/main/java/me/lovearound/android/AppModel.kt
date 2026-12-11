@@ -76,8 +76,9 @@ class AppModel(
 
     /**
      * «Отключить» of a Bluetooth-only toy went through: what is left to do
-     * by hand. `heard`: the toy was near and erased its side; `unpaired`:
-     * the phone's own pairing with it is gone too.
+     * by hand. `heard`: the toy was near and forgot the account, keeping
+     * the pairing; `unpaired`: it was away, and the phone's own pairing with
+     * it is gone.
      */
     data class ToyGone(val name: String, val heard: Boolean, val unpaired: Boolean)
 

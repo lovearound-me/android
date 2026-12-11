@@ -274,9 +274,10 @@ fun AppModel.writeContactsToToys() {
 }
 
 /**
- * «Отключить»: a toy erases its bond if it is near, and the phone forgets
- * its own half where Android lets the app; what is left for the person to
- * do by hand is said in `toyGone`.
+ * «Отключить»: a toy near forgets the account and keeps its keys, and so
+ * does the phone; one away is to be reset, and the phone forgets its own
+ * half where Android lets the app. What it means and what is left to do
+ * by hand is said in `toyGone`.
  */
 fun AppModel.forgetDevice(device: Device) {
     rememberWifi(device.id, null)
@@ -285,7 +286,7 @@ fun AppModel.forgetDevice(device: Device) {
     val forgot = toys.forget(device.id)
     keep("toyAbout", device.id, null)
     toyContacts.remove(device.id)
-    if (mine && !(forgot.heard && forgot.unpaired)) toyGone = AppModel.ToyGone(device.name, forgot.heard, forgot.unpaired)
+    if (mine) toyGone = AppModel.ToyGone(device.name, forgot.heard, forgot.unpaired)
 }
 
 /**

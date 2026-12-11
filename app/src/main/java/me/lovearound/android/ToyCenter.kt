@@ -91,6 +91,30 @@ object ToyFrames {
 }
 
 /**
+ * What says that the phone's pairing with a toy went stale: the toy erased
+ * its keys and kept its address, and the phone still holds its half and
+ * tries the old key (lovearound-me/android#2). Our boards keep their keys on
+ * a `forget` and take a new address on a full reset, so this is for other
+ * makers' toys and older firmware.
+ */
+object StaleBond {
+    /**
+     * How a link drops when the keys don't match, once it was up: HCI
+     * authentication failure (0x05), key missing (0x06), MIC failure (0x3D),
+     * and Android's catch-all 133 that a refused encryption also ends in.
+     */
+    val DROPS = setOf(0x05, 0x06, 0x3D, 133)
+    /** A touch refused: GATT_INSUFFICIENT_AUTHENTICATION, GATT_INSUFFICIENT_ENCRYPTION, GATT_AUTH_FAIL. */
+    val REFUSALS = setOf(5, 15, 137)
+
+    /** A drop of a link that came up with the pairing the phone already had. */
+    fun dropped(status: Int, linked: Boolean, bondedAtStart: Boolean): Boolean = linked && bondedAtStart && status in DROPS
+
+    /** A refused touch with the pairing the phone already had; without one, the person turned the pairing down. */
+    fun refused(status: Int, bondedAtStart: Boolean): Boolean = bondedAtStart && status in REFUSALS
+}
+
+/**
  * Bluetooth: what is near in setup mode, and the link to the Bluetooth-only
  * toys this phone talks for (server docs, "Bluetooth-only toys"). The
  * iPhone app's ToyCenter.swift.
@@ -134,6 +158,15 @@ class ToyCenter(context: Context, val demo: Boolean) {
         const val NAME_PREFIX = "LoveAround-"
         /** Only what is very near shows in the search. */
         const val NEAR_ENOUGH = -75
+
+        /** A link asked for at once comes up within this, or is tried again. */
+        const val CONNECT_TIMEOUT = 15_000L
+        /** From the link up (or the pairing done) to the toy listening: encryption, services, the subscription. */
+        const val SECURE_TIMEOUT = 20_000L
+        /** The person has Android's pairing question to answer. */
+        const val BOND_TIMEOUT = 60_000L
+        /** All of a pairing at most, tries again included. */
+        const val PAIR_TIMEOUT = 120_000L
 
         const val DEMO_BOARD = "00:00:00:00:00:B0"
         const val DEMO_TOY = "00:00:00:00:00:A0"
@@ -207,6 +240,11 @@ class ToyCenter(context: Context, val demo: Boolean) {
     /** What to call once no heart waits any more. */
     private var afterHearts: (() -> Unit)? = null
 
+    enum class Phase { Connecting, Securing, Bonding }
+
+    /** The phone's pairing with a toy is stale: healed once in `pair`, else said to the person. */
+    private object StalePairing : Exception()
+
     private sealed class Op {
         class Describe(val descriptor: BluetoothGattDescriptor, val value: ByteArray) : Op()
         class Read(val characteristic: BluetoothGattCharacteristic) : Op()
@@ -229,8 +267,17 @@ class ToyCenter(context: Context, val demo: Boolean) {
         var waiting: CompletableDeferred<JsonObject>? = null
         /** Links that failed in a row: the next try waits longer. */
         var fails = 0
+        /** This link came up (the toy answered), whatever happened after. */
+        var linked = false
+        /** The phone held a pairing with the toy when this link was asked for. */
+        var bondedAtStart = false
+        /** What the link is waiting for, while the watchdog runs. */
+        var phase = Phase.Connecting
+        /** Ends a link that hangs in one of its steps. */
+        val watchdog = Runnable { timedOut(this@Peer) }
 
         fun close() {
+            handler.removeCallbacks(watchdog)
             val old = gatt ?: return
             gatt = null
             runCatching { old.disconnect() }
@@ -310,14 +357,22 @@ class ToyCenter(context: Context, val demo: Boolean) {
                     val device = if (Build.VERSION.SDK_INT >= 33) intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice::class.java)
                     else @Suppress("DEPRECATION") intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE)
                     val peer = peers[device?.address ?: return] ?: return
+                    if (peer.gatt == null) return
                     when (intent.getIntExtra(BluetoothDevice.EXTRA_BOND_STATE, BluetoothDevice.BOND_NONE)) {
+                        BluetoothDevice.BOND_BONDING -> if (!peer.ready) arm(peer, Phase.Bonding, BOND_TIMEOUT)
                         // Paired: now the toy lets the phone in.
-                        BluetoothDevice.BOND_BONDED -> if (!peer.ready && peer.rx == null) runCatching { peer.gatt?.discoverServices() }
-                        // The person turned the pairing down, or the toy did.
-                        BluetoothDevice.BOND_NONE ->
-                            if (!peer.ready && intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, 0) == BluetoothDevice.BOND_BONDING) {
-                                lost(peer, failed = true, again = false)
+                        BluetoothDevice.BOND_BONDED -> if (!peer.ready && peer.rx == null) {
+                            arm(peer, Phase.Securing, SECURE_TIMEOUT)
+                            runCatching { peer.gatt?.discoverServices() }
+                        }
+                        BluetoothDevice.BOND_NONE -> if (!peer.ready) {
+                            when (intent.getIntExtra(BluetoothDevice.EXTRA_PREVIOUS_BOND_STATE, 0)) {
+                                // The person turned the pairing down, or the toy did.
+                                BluetoothDevice.BOND_BONDING -> lost(peer, failed = true, again = false)
+                                // Android dropped a pairing the toy no longer knows.
+                                BluetoothDevice.BOND_BONDED -> if (peer.waiting != null) lost(peer, failed = true, again = false, stale = true)
                             }
+                        }
                     }
                 }
             }
@@ -419,7 +474,14 @@ class ToyCenter(context: Context, val demo: Boolean) {
 
     // A toy's link
 
-    /** Connects, lets Android pair, and waits for the toy's `about`. */
+    /**
+     * Connects, lets Android pair, and waits for the toy's `about`. A
+     * pairing the phone still has is tried first: a toy removed in this app
+     * keeps its keys (a soft `forget`), so it works and Android asks nothing.
+     * One the toy no longer knows is dropped and made anew, once; where
+     * Android won't let go of it, `StalePairing` sends the person to its
+     * Bluetooth settings.
+     */
     suspend fun pair(id: String): JsonObject {
         if (demo) {
             delay(800)
@@ -429,27 +491,51 @@ class ToyCenter(context: Context, val demo: Boolean) {
         if (radio != Radio.On) throw SetupError.Pairing
         val peer = peers.getOrPut(id) { Peer(device) }
         peer.about?.let { if (peer.ready) return it }
+        for (round in 0..1) {
+            try {
+                return link(peer)
+            } catch (e: StalePairing) {
+                if (round == 1 || !clearBond(peer.device)) break
+            }
+        }
+        if (peer.deviceId == null) drop(id)
+        throw SetupError.StalePairing
+    }
+
+    /** One try of `pair`: `StalePairing` when the toy turned the phone's old key down. */
+    private suspend fun link(peer: Peer): JsonObject {
         peer.waiting?.completeExceptionally(SetupError.Pairing)
         val waiting = CompletableDeferred<JsonObject>()
         peer.waiting = waiting
         peer.fails = 0
-        if (peer.ready) {
-            write(buildJsonObject { put("type", "about") }, peer)
-        } else {
-            // A toy in setup mode has forgotten its old pairing; the phone's
-            // half of it would only stand in the way of the new one.
-            if (runCatching { device.bondState }.getOrNull() == BluetoothDevice.BOND_BONDED && unpair(device)) delay(700)
-            connect(peer, auto = false)
-        }
-        // The person has Android's pairing question to answer: a minute.
-        val about = withTimeoutOrNull(60_000) { waiting.await() }
+        if (peer.ready) write(buildJsonObject { put("type", "about") }, peer)
+        else connect(peer, auto = false)
+        // Every step has its own watchdog; this is the end of all of them.
+        val about = withTimeoutOrNull(PAIR_TIMEOUT) { waiting.await() }
         if (about == null) {
             if (peer.waiting === waiting) peer.waiting = null
-            if (peer.deviceId == null) drop(id)
+            if (peer.deviceId == null) drop(peer.device.address)
             throw SetupError.Pairing
         }
         return about
     }
+
+    /** The phone's half of a stale pairing taken away; true once Android says there is none. */
+    private suspend fun clearBond(device: BluetoothDevice): Boolean {
+        if (!bonded(device)) return true
+        if (!unpair(device)) return false
+        repeat(25) {
+            delay(200)
+            if (!bonded(device)) {
+                // Android's own bookkeeping lags the broadcast a little.
+                delay(500)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun bonded(device: BluetoothDevice): Boolean = runCatching { device.bondState }.getOrNull() == BluetoothDevice.BOND_BONDED
 
     /** The toy is in the account now: this phone keeps its link. */
     fun adopt(id: String, device: String) {
@@ -496,15 +582,18 @@ class ToyCenter(context: Context, val demo: Boolean) {
     }
 
     /**
-     * «Отключить»: the toy erases its bond and its values, if it is near,
-     * and the phone forgets its own half of the pairing where Android lets
-     * an app do that.
+     * «Отключить»: the toy erases the account and its values, if it is
+     * near. A toy that heard keeps its keys (`forget` is soft, server docs
+     * "Bonding and forget"), so the phone keeps its half too, and this phone
+     * adds it again with no question; another phone pairs anew in setup
+     * mode. One that didn't hear is to be reset by hand, which erases its
+     * keys: then the phone forgets its own half where Android lets an app.
      */
     fun forget(device: String): Forgot {
         val heard = send(buildJsonObject { put("type", "forget") }, device)
         if (demo) {
             near = near - device
-            return Forgot(heard, unpaired = true)
+            return Forgot(heard, unpaired = !heard)
         }
         val address = known[device]
         known = known - device
@@ -516,9 +605,9 @@ class ToyCenter(context: Context, val demo: Boolean) {
         // After the write went out.
         handler.postDelayed({
             address?.let { drop(it) }
-            remote?.let { unpair(it) }
+            if (!heard) remote?.let { unpair(it) }
         }, 1500)
-        return Forgot(heard, unpaired = remote == null || removeBond != null)
+        return Forgot(heard, unpaired = !heard && (remote == null || !bonded(remote) || removeBond != null))
     }
 
     /**
@@ -584,9 +673,34 @@ class ToyCenter(context: Context, val demo: Boolean) {
         peer.close()
         peer.rx = null
         peer.ready = false
+        peer.linked = false
+        peer.bondedAtStart = bonded(peer.device)
         peer.gatt = runCatching {
             peer.device.connectGatt(context, auto, Link(peer), BluetoothDevice.TRANSPORT_LE, BluetoothDevice.PHY_LE_1M_MASK, handler)
         }.getOrNull()
+        // One asked for by the toy's own coming near never times out.
+        if (peer.gatt != null && !auto) arm(peer, Phase.Connecting, CONNECT_TIMEOUT)
+        // Not even started: a pairing that waits on it is not kept waiting.
+        if (peer.gatt == null && !auto && peer.waiting != null) handler.post { if (peer.gatt == null) lost(peer, failed = true, again = false) }
+    }
+
+    /** The next step of a link has `ms` to happen, or the link is given up. */
+    private fun arm(peer: Peer, phase: Phase, ms: Long) {
+        handler.removeCallbacks(peer.watchdog)
+        peer.phase = phase
+        handler.postDelayed(peer.watchdog, ms)
+    }
+
+    private fun disarm(peer: Peer) = handler.removeCallbacks(peer.watchdog)
+
+    /**
+     * A step that never ended. Encryption that hangs with the pairing the
+     * phone already had is the toy not knowing that key: some phones never
+     * say it any other way.
+     */
+    private fun timedOut(peer: Peer) {
+        if (peer.gatt == null || peer.ready) return
+        lost(peer, failed = true, stale = peer.phase == Phase.Securing && peer.bondedAtStart)
     }
 
     private val removeBond = runCatching { BluetoothDevice::class.java.getMethod("removeBond") }.getOrNull()
@@ -639,6 +753,7 @@ class ToyCenter(context: Context, val demo: Boolean) {
     }
 
     private fun becameReady(peer: Peer) {
+        disarm(peer)
         peer.ready = true
         peer.fails = 0
         peer.deviceId?.let { device ->
@@ -687,9 +802,11 @@ class ToyCenter(context: Context, val demo: Boolean) {
     /**
      * The link is gone, or never came up. `failed` ends a pairing that
      * waits on it; `again` tries it anew, a toy of this phone's for as
-     * long as it is one.
+     * long as it is one. `stale`: the toy turned the phone's old key down,
+     * which no try again mends; a pairing that waits gets `StalePairing`.
      */
-    private fun lost(peer: Peer, failed: Boolean, again: Boolean = true) {
+    private fun lost(peer: Peer, failed: Boolean, again: Boolean = true, stale: Boolean = false) {
+        disarm(peer)
         peer.joiner.reset()
         peer.ops.clear()
         peer.busy = false
@@ -699,12 +816,14 @@ class ToyCenter(context: Context, val demo: Boolean) {
         peer.fails += 1
         val waiting = peer.waiting
         if (waiting != null) {
+            if (stale) {
+                peer.waiting = null
+                waiting.completeExceptionally(StalePairing)
             // Android now and then fails the first try of a link.
-            if (again && peer.fails < 3 && radio == Radio.On) {
+            } else if (again && peer.fails < 3 && radio == Radio.On) {
                 handler.postDelayed({ if (peer.waiting === waiting && peer.gatt == null) connect(peer, auto = false) }, 600)
                 return
-            }
-            if (failed) {
+            } else if (failed) {
                 peer.waiting = null
                 waiting.completeExceptionally(SetupError.Pairing)
             }
@@ -723,9 +842,14 @@ class ToyCenter(context: Context, val demo: Boolean) {
             if (gatt !== peer.gatt) return
             if (newState == BluetoothProfile.STATE_CONNECTED && status == BluetoothGatt.GATT_SUCCESS) {
                 peer.mtu = 23
+                peer.linked = true
+                arm(peer, Phase.Securing, SECURE_TIMEOUT)
                 if (runCatching { gatt.requestMtu(247) }.getOrDefault(false) != true) secure(gatt)
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
-                lost(peer, failed = true)
+                // Right after encryption, or with the pairing gone from under it.
+                val stale = !peer.ready && (StaleBond.dropped(status, peer.linked, peer.bondedAtStart) ||
+                    (peer.linked && peer.bondedAtStart && !bonded(peer.device)))
+                lost(peer, failed = true, stale = stale)
             }
         }
 
@@ -740,7 +864,7 @@ class ToyCenter(context: Context, val demo: Boolean) {
             when (runCatching { peer.device.bondState }.getOrDefault(BluetoothDevice.BOND_NONE)) {
                 BluetoothDevice.BOND_BONDED -> gatt.discoverServices()
                 // The receiver goes on from here.
-                BluetoothDevice.BOND_BONDING -> {}
+                BluetoothDevice.BOND_BONDING -> arm(peer, Phase.Bonding, BOND_TIMEOUT)
                 // Android asks the person; if it won't even start, the first touch of a characteristic does it.
                 else -> if (runCatching { peer.device.createBond() }.getOrDefault(false) != true) gatt.discoverServices()
             }
@@ -773,8 +897,9 @@ class ToyCenter(context: Context, val demo: Boolean) {
             if (gatt !== peer.gatt) return
             if (descriptor.characteristic.uuid == TX) {
                 if (status != BluetoothGatt.GATT_SUCCESS) {
-                    // Not the bonded phone, or the pairing was turned down.
-                    lost(peer, failed = true, again = peer.deviceId != null)
+                    // Not the bonded phone, or the pairing was turned down;
+                    // with the phone's old pairing, the toy doesn't know it.
+                    lost(peer, failed = true, again = peer.deviceId != null, stale = StaleBond.refused(status, peer.bondedAtStart))
                     return
                 }
                 becameReady(peer)

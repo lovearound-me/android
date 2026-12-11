@@ -28,6 +28,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -39,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import me.lovearound.android.AppModel
+import me.lovearound.android.Hints
 import me.lovearound.android.Palette
 import me.lovearound.android.tr
 
@@ -51,11 +53,20 @@ fun Root(model: AppModel, askNotifications: () -> Unit) {
                 title = { Text(tr("«{name}» отключено", "name" to gone.name)) },
                 text = {
                     Text(when {
-                        gone.heard -> tr("Игрушка всё забыла. Осталось убрать её в настройках телефона → Bluetooth: сами мы этого сделать не можем.")
+                        // Soft: the account and the values are gone, the keys stay (server docs, "Bonding and forget").
+                        gone.heard -> tr("Игрушка забыла аккаунт и настройки, а сопряжение с этим телефоном оставила: подключить её снова здесь можно сразу. С другого телефона — в режиме настройки.")
                         gone.unpaired -> tr("Игрушки не было рядом, и она ещё помнит этот телефон. Сбрось её (как — в её инструкции).")
                         else -> tr("Игрушки не было рядом, и она ещё помнит этот телефон. Сбрось её (как — в её инструкции).") + " " +
                             tr("И убери её в настройках телефона → Bluetooth.")
                     })
+                },
+                dismissButton = if (gone.heard || gone.unpaired) null else {
+                    {
+                        val context = LocalContext.current
+                        TextButton({ model.toyGone = null; context.startActivity(Hints.bluetoothSettings()) }) {
+                            Text(tr("Открыть настройки Bluetooth"), color = C.link)
+                        }
+                    }
                 },
                 confirmButton = { TextButton({ model.toyGone = null }) { Text(tr("Понятно"), color = C.link) } })
         }

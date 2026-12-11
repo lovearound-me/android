@@ -101,6 +101,7 @@ import me.lovearound.android.AppModel
 import me.lovearound.android.BoardLink
 import me.lovearound.android.Config
 import me.lovearound.android.Demo
+import me.lovearound.android.Hints
 import me.lovearound.android.DemoBoardLink
 import me.lovearound.android.Device
 import me.lovearound.android.DeviceAbout
@@ -156,6 +157,8 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
     var pairing by mutableStateOf(false)
     /** A board that can do both: through this phone rather than its own Wi-Fi. */
     var throughPhone by mutableStateOf(false)
+    /** The phone holds a pairing the toy forgot and Android kept it: the way to its Bluetooth settings goes with the problem. */
+    var stalePairing by mutableStateOf(false)
 
     private var raw = JsonObject(emptyMap())
     private var link: BoardLink? = null
@@ -212,6 +215,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
         if (pairing) return
         pairing = true
         problem = null
+        stalePairing = false
         model.scope.launch {
             try {
                 take(model.toys.pair(picked.id), picked.name)
@@ -219,6 +223,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
                 path = path + ConnectStep.Confirm
             } catch (e: Exception) {
                 problem = message(e)
+                stalePairing = e is SetupError.StalePairing
             }
             pairing = false
         }
@@ -321,6 +326,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
         if (running) return
         running = true
         failed = null
+        stalePairing = false
         marks = listOf(Mark.Doing, Mark.Waiting, Mark.Waiting)
         path = path + ConnectStep.Progress
         model.scope.launch {
@@ -342,6 +348,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
                 link.close()
                 this@ConnectFlow.link = null
                 failed = message(e)
+                stalePairing = e is SetupError.StalePairing
             }
             running = false
         }
@@ -394,6 +401,7 @@ class ConnectFlow(private val model: AppModel, private val context: Context, /**
         link = null
         failed = null
         problem = null
+        stalePairing = false
         switchedToy?.let { if (made == null) model.toys.drop(it) }
         switchedToy = null
         throughPhone = false
@@ -714,6 +722,12 @@ private fun ToyNoticeStep(flow: ConnectFlow, back: () -> Unit) {
             }
             ShieldNote(tr("Сейчас телефон предложит сопряжение с устройством: согласись. Оно получает от телефона только сердечки Love Around."))
             flow.problem?.let { Text(it, color = C.danger, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp)) }
+            if (flow.stalePairing) {
+                val context = LocalContext.current
+                TextButton({ context.startActivity(Hints.bluetoothSettings()) }) {
+                    Text(tr("Открыть настройки Bluetooth"), color = C.link, fontSize = 16.sp)
+                }
+            }
         }
     }
 }
@@ -897,6 +911,10 @@ private fun ProgressStep(model: AppModel, flow: ConnectFlow, close: () -> Unit) 
                     close()
                 })
             } else if (flow.failed != null) {
+                if (flow.stalePairing) {
+                    val context = LocalContext.current
+                    WideButton(tr("Открыть настройки Bluetooth"), { context.startActivity(Hints.bluetoothSettings()) }, filled = false)
+                }
                 WideButton(tr("Начать заново"), { flow.startOver() })
             }
         }) {

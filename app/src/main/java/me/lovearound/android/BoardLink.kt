@@ -45,6 +45,11 @@ sealed class SetupError : Exception() {
     data object Token : SetupError()
     data object NeverOnline : SetupError()
     data object Pairing : SetupError()
+    /**
+     * The phone still holds a pairing the device has forgotten, and Android
+     * wouldn't let the app drop it: the person does it in its settings.
+     */
+    data object StalePairing : SetupError()
 
     override val message: String
         get() = when (this) {
@@ -57,6 +62,7 @@ sealed class SetupError : Exception() {
             Token -> tr("Не получилось передать устройству его ключ. В аккаунте ничего не осталось, попробуй ещё раз.")
             NeverOnline -> tr("Устройство подключилось к Wi-Fi, но не вышло на связь с сервером. В аккаунте ничего не осталось, попробуй ещё раз.")
             Pairing -> tr("Не получилось связаться с игрушкой. Проверь, что она в режиме настройки, и согласись на запрос телефона о сопряжении.")
+            StalePairing -> tr("Телефон помнит старое сопряжение с этим устройством, а оно его уже забыло. Удали устройство в Настройках → Bluetooth и попробуй снова.")
         }
 }
 
