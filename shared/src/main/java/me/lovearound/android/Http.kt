@@ -21,6 +21,14 @@ sealed class ApiError : Exception() {
      */
     data object Done : ApiError()
 
+    /**
+     * 403 email_not_verified: an account with an email and a password whose
+     * address isn't confirmed yet, once the server asks for it (never a 401,
+     * which would end the session).
+     */
+    val notVerified: Boolean
+        get() = this is Status && code == 403 && (error == "email_not_verified" || reason == "email_not_verified")
+
     /** A 13th close person: «Рядом» holds 12. */
     val tooManyClose: Boolean get() = this is Status && code == 409 && reason == "too_many_close"
 
@@ -33,6 +41,7 @@ sealed class ApiError : Exception() {
             if (this is Network) return tr("Нет связи, проверь интернет")
             if (this is Done) return tr("Сервер не ответил, попробуй ещё раз")
             val s = this as Status
+            if (notVerified) return tr("Сначала подтверди почту")
             if (s.reason == "own_code") return tr("Это твоя собственная ссылка")
             if (s.code == 400 && s.reason == "code") return tr("Не похоже на ссылку-приглашение")
             if (s.reason == "book_full") return tr("В списке уже 200 человек")

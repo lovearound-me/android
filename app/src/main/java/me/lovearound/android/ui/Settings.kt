@@ -186,6 +186,14 @@ private fun AccountPage(model: AppModel, back: () -> Unit) {
                         Text(signedInWith, color = C.muted, fontSize = 13.sp)
                     }
                 }
+                // An email and a password, the address not confirmed yet: the link again.
+                if (model.unconfirmed) {
+                    RowDivider()
+                    GroupRow(onClick = { model.openVerify() }) {
+                        Text(tr("Почта не подтверждена"), color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                        Text(tr("Подтвердить"), color = C.link, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
                 model.inviteUrl?.let { link ->
                     RowDivider()
                     GroupRow(onClick = { share(context, model.shareText) }) {

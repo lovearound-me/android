@@ -47,7 +47,12 @@ import me.lovearound.android.tr
 @Composable
 fun Root(model: AppModel, askNotifications: () -> Unit) {
     Box(Modifier.fillMaxSize().background(C.paper)) {
-        if (model.signedIn) MainTabs(model, askNotifications) else SignInScreen(model)
+        when {
+            !model.signedIn -> SignInScreen(model)
+            // «Проверь почту» first: right after making the account, or the server asks for it.
+            model.verify != null -> VerifyScreen(model)
+            else -> MainTabs(model, askNotifications)
+        }
         model.toyGone?.let { gone ->
             AlertDialog({ model.toyGone = null }, containerColor = C.paper,
                 title = { Text(tr("«{name}» отключено", "name" to gone.name)) },
@@ -72,7 +77,9 @@ fun Root(model: AppModel, askNotifications: () -> Unit) {
         }
         model.outgoing?.let { out -> Box(Modifier.zIndex(3f)) { SendGlow(out) } }
         // One at a time: what the app is for, then why it asks about notifications.
-        if (model.howItWorks) {
+        if (model.verify != null) {
+            // After «Проверь почту».
+        } else if (model.howItWorks) {
             Box(Modifier.zIndex(4f)) { HowItWorks(tr("Начать")) { model.closeHowItWorks() } }
         } else if (model.notifyIntro) {
             Box(Modifier.zIndex(4f)) {

@@ -164,7 +164,10 @@ class AppModel(
     internal val prefs = context.getSharedPreferences(if (demo != null) "demo" else "app", Context.MODE_PRIVATE)
     val scope: CoroutineScope = MainScope()
     val auth = Auth(context)
-    val api = Api(auth)
+    val api = Api(auth).also { api ->
+        // On the thread of the call: the screen changes on the main one.
+        api.onNotVerified = { scope.launch { mustVerify() } }
+    }
     val stream = Stream(context, auth, scope)
     /** Bluetooth: the nearby search and the toys this phone talks for. */
     val toys: ToyCenter = if (demo != null) ToyCenter(context, demo = true) else ToyCenter.shared(context)
@@ -172,6 +175,17 @@ class AppModel(
     var signedIn by mutableStateOf(false); private set
     var email by mutableStateOf<String?>(null); private set
     var provider by mutableStateOf<String?>(null); private set
+    /** Signed in with an email and a password whose address isn't confirmed (as the last ID token says). */
+    var unconfirmed by mutableStateOf(false); private set
+    /**
+     * «Проверь почту» is up: Soft right after making the account or from
+     * «Аккаунт» («Позже» goes on), Needed once the server answered 403
+     * email_not_verified (nothing works until the link is pressed).
+     */
+    var verify by mutableStateOf<Verify?>(null); private set
+    enum class Verify { Soft, Needed }
+    /** When the last email with the link went from here: one a minute at most. */
+    var verifySentAt by mutableStateOf(prefs.getLong("verifySentAt", 0)); private set
     var inviteUrl by mutableStateOf<String?>(null); private set
     private var book by mutableStateOf<List<Contact>>(emptyList())
     /** The book; the widgets get a copy of it (WidgetData). */
@@ -355,6 +369,9 @@ class AppModel(
     fun becameActive() {
         foreground = true
         if (demo != null || !signedIn) return
+        // Back from the email: maybe confirmed already.
+        if (verify != null) scope.launch { checkVerified(quiet = true) }
+        if (verify == Verify.Needed) return
         // Over by itself: the server has no pause either, so nothing to send.
         pausedUntil?.let { if (!it.isAfter(Instant.now())) applyPaused(null) }
         if (receiveHere) stream.start()
@@ -385,6 +402,7 @@ class AppModel(
             loaded = true
             keepForNextStart()
             provider = auth.provider
+            unconfirmed = provider == "password" && !auth.verified
         } catch (e: AuthError) {
             if (e.endsSession) signOut()
             else if (!loaded) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
@@ -1103,14 +1121,75 @@ class AppModel(
     suspend fun signInWithEmail(email: String, password: String): String? {
         busy = true
         return try {
-            auth.signInWithEmail(email, password)
+            val made = auth.signInWithEmail(email, password)
             didSignIn()
+            if (made) {
+                // The link to confirm the address; not sent (offline, too many
+                // tries): «Отправить ещё раз» is on the screen that follows.
+                verify = Verify.Soft
+                unconfirmed = true
+                sendVerification()
+            }
             null
         } catch (e: Exception) {
             e.message ?: tr("Не получилось войти. Попробуй ещё раз.")
         } finally {
             busy = false
         }
+    }
+
+    // Confirming the address (an account made with an email and a password)
+
+    /** The email with the link; what went wrong, or null. */
+    suspend fun sendVerification(): String? {
+        verifySentAt = System.currentTimeMillis()
+        prefs.edit().putLong("verifySentAt", verifySentAt).apply()
+        if (demo != null) return null
+        return try {
+            auth.sendVerification()
+            null
+        } catch (e: Exception) {
+            e.message ?: tr("Не получилось, попробуй ещё раз")
+        }
+    }
+
+    /** The server refused this account until its address is confirmed. */
+    private fun mustVerify() {
+        if (!signedIn || verify == Verify.Needed) return
+        stream.stop()
+        verify = Verify.Needed
+        unconfirmed = true
+        // An account made before there were emails, or one sent long ago: one goes now.
+        if (System.currentTimeMillis() - verifySentAt > 3_600_000) scope.launch { sendVerification() }
+    }
+
+    /** «Подтвердить» in «Аккаунт». */
+    fun openVerify() { verify = Verify.Soft }
+
+    /** «Позже»: on to the app, only while the server doesn't ask for it. */
+    fun laterVerify() { if (verify == Verify.Soft) verify = null }
+
+    /**
+     * «Я подтвердил(а)», or back in the app: reloads the account and takes a
+     * fresh token. What to tell the person, or null (confirmed, or `quiet`).
+     */
+    suspend fun checkVerified(quiet: Boolean = false): String? {
+        if (verify == null) return null
+        val done = try {
+            if (demo != null) false else auth.checkVerified()
+        } catch (e: Exception) {
+            return if (quiet) null else e.message ?: tr("Не получилось, попробуй ещё раз")
+        }
+        if (!done) return if (quiet) null else tr("Пока не видим подтверждения. Нажми ссылку в письме и попробуй ещё раз.")
+        val was = verify
+        verify = null
+        unconfirmed = false
+        if (was == Verify.Needed && signedIn) {
+            if (receiveHere && foreground) stream.start()
+            scope.launch { reload() }
+            refreshPush()
+        }
+        return null
     }
 
     /** «Забыли пароль?»: what to tell the person. */
@@ -1150,6 +1229,7 @@ class AppModel(
         email = auth.session?.email
         ownDeviceId = OwnDevice.idFor(prefs.getString("ownDevice", null), auth.session?.uid)
         provider = auth.provider
+        unconfirmed = provider == "password" && !auth.verified
         tab = Tab.Hearts
         if (!prefs.getBoolean("howItWorksSeen", false)) howItWorks = true
         if (receiveHere && foreground) stream.start()
@@ -1187,6 +1267,8 @@ class AppModel(
         signedIn = false
         email = null
         provider = null
+        unconfirmed = false
+        verify = null
         inviteUrl = null
         contacts = emptyList()
         loaded = false
@@ -1292,6 +1374,13 @@ class AppModel(
     }
 
     fun demoShowNotifyIntro() { notifyIntro = true }
+    fun demoShowVerify(needed: Boolean) {
+        provider = "password"
+        unconfirmed = true
+        verifySentAt = System.currentTimeMillis() - 20_000
+        verify = if (needed) Verify.Needed else Verify.Soft
+    }
+    fun demoUnconfirmed() { provider = "password"; unconfirmed = true }
     fun demoShowHowItWorks() { howItWorks = true }
 }
 

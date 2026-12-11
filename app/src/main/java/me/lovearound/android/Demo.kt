@@ -23,7 +23,8 @@ class Demo(val name: String) {
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
             "deviceParts", "light", "button", "toy", "deviceBook", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
-            "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start")
+            "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start",
+            "verify", "verifyNeeded", "settingsUnconfirmed")
 
         /** A made-up name: the Russian one in Russian, the English one elsewhere. */
         fun said(russian: String, english: String) = if (Strings.lang == "ru") russian else english
@@ -134,6 +135,13 @@ class Demo(val name: String) {
                 model.scope.launch { delay(400); model.showSignal() }
             }
             "notifyIntro" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowNotifyIntro() }
+            // «Проверь почту»: just made (with «Позже»), and refused by the server (without).
+            "verify", "verifyNeeded" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowVerify(needed = name == "verifyNeeded") }
+            "settingsUnconfirmed" -> {
+                model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Settings)
+                model.settingsPath = listOf(AppModel.SettingsPage.Account)
+                model.demoUnconfirmed()
+            }
             "book" -> model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Book)
             "contact" -> { model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Book); model.editing = people[1] }
             "add" -> { model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Book); model.adding = "https://lovearound.me/i/B3NWT-8FJD4" }

@@ -132,14 +132,16 @@ class Auth(context: Context) {
      * the email has none. With email enumeration protection a wrong password
      * and a missing account look the same, so making it tells them apart.
      */
-    suspend fun signInWithEmail(email: String, password: String) {
+    suspend fun signInWithEmail(email: String, password: String): Boolean {
         val body = JSONObject().put("email", email).put("password", password).put("returnSecureToken", true)
         try {
             adopt(identity("accounts:signInWithPassword", body))
+            return false
         } catch (e: AuthError) {
             if (listOf("INVALID_LOGIN_CREDENTIALS", "EMAIL_NOT_FOUND", "INVALID_PASSWORD").none { e.code.startsWith(it) }) throw e
             try {
                 adopt(identity("accounts:signUp", body))
+                return true
             } catch (made: AuthError) {
                 // The account is there, so it was the password.
                 if (made.code.startsWith("EMAIL_EXISTS")) throw AuthError("INVALID_PASSWORD")
@@ -147,6 +149,31 @@ class Auth(context: Context) {
             }
         }
     }
+
+    /**
+     * The email with the link that confirms the address, in the app's
+     * language. Firebase refuses more than a few in a row (TOO_MANY_ATTEMPTS_TRY_LATER).
+     */
+    suspend fun sendVerification() {
+        identity("accounts:sendOobCode", JSONObject().put("requestType", "VERIFY_EMAIL").put("idToken", token()),
+            locale = Strings.lang)
+    }
+
+    /**
+     * After the link: true once Firebase says the address is confirmed, with
+     * a fresh ID token that says so too (the one before keeps email_verified false).
+     */
+    suspend fun checkVerified(): Boolean {
+        if (borrowed) return verified
+        val user = identity("accounts:lookup", JSONObject().put("idToken", token())).optJSONArray("users")?.optJSONObject(0)
+        if (user?.optBoolean("emailVerified") != true) return false
+        token(forceRefresh = true)
+        return true
+    }
+
+    /** The ID token says the address is confirmed; false before the first token. */
+    val verified: Boolean
+        get() = idToken?.let { claims(it).optBoolean("email_verified") } ?: false
 
     /** «Забыли пароль?»: Firebase mails a link for a new one. */
     suspend fun sendPasswordReset(email: String) {
@@ -195,10 +222,12 @@ class Auth(context: Context) {
         prefs.edit().putString("session", json.encodeToString(Session.serializer(), s)).apply()
     }
 
-    private suspend fun identity(method: String, body: JSONObject): JSONObject {
+    /** `locale`: the language of the email Firebase sends, if it sends one. */
+    private suspend fun identity(method: String, body: JSONObject, locale: String? = null): JSONObject {
         val req = Request.Builder()
             .url("https://identitytoolkit.googleapis.com/v1/$method?key=${Config.FIREBASE_API_KEY}")
             .post(body.toString().toRequestBody("application/json".toMediaType()))
+            .apply { locale?.let { header("X-Firebase-Locale", it) } }
             .build()
         return call(req)
     }

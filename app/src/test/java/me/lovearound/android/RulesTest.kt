@@ -10,6 +10,15 @@ import java.time.Instant
 class RulesTest {
     private fun at(utc: String) = Instant.parse("2026-11-21T${utc}:00Z")
 
+    /** The server's future refusal of an unconfirmed address: a 403, never the 401 that ends a session. */
+    @Test fun notVerifiedIsOnly403EmailNotVerified() {
+        assertTrue(ApiError.Status(403, "email_not_verified").notVerified)
+        assertTrue(ApiError.Status(403, "", "email_not_verified").notVerified)
+        assertFalse(ApiError.Status(403, "forbidden").notVerified)
+        assertFalse(ApiError.Status(401, "email_not_verified").notVerified)
+        assertFalse(ApiError.Network.notVerified)
+    }
+
     @Test fun quietHoursOverMidnight() {
         val q = QuietHours("23:00", "08:00", "UTC")
         assertTrue(q.contains(at("23:00")))

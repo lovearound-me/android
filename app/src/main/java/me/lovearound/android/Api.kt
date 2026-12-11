@@ -22,6 +22,12 @@ import java.util.UUID
 
 /** needed-server's REST API (server repo, docs/schema.md), with a Firebase ID token. */
 class Api(private val auth: Auth) {
+    /**
+     * Told of every 403 email_not_verified (the account's address isn't
+     * confirmed, and the server asks for it), on the thread of the call.
+     */
+    @Volatile var onNotVerified: (() -> Unit)? = null
+
     suspend fun me(): Me = json.decodeFromString(request("GET", "v1/me"))
 
     suspend fun contacts(): List<Contact> {
@@ -238,8 +244,10 @@ class Api(private val auth: Auth) {
                         if (path == "v1/events") return@withContext ""
                         throw ApiError.Done
                     }
-                    throw ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "",
+                    val error = ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "",
                         if (it.code == 429) retryAfterOf(said, it.header("Retry-After")) else null)
+                    if (error.notVerified) onNotVerified?.invoke()
+                    throw error
                 }
                 return@withContext text
             }
