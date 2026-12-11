@@ -93,6 +93,12 @@ class AppModel(
         /** A paused-until-resumed phone: far enough. */
         val FOREVER: Instant = Instant.parse("9999-01-01T00:00:00Z")
         const val SEND_GLOW_MS = 4200L
+        /**
+         * The switch: true holds every email account whose address isn't
+         * confirmed at «Проверь почту» without «Позже». Off, only the server's
+         * 403 email_not_verified does; a new account sees the screen with «Позже».
+         */
+        const val APP_REQUIRES_VERIFY = false
 
         private val sentMap = MapSerializer(String.serializer(), Long.serializer())
 
@@ -178,10 +184,10 @@ class AppModel(
     /** Signed in with an email and a password whose address isn't confirmed (as the last ID token says). */
     var unconfirmed by mutableStateOf(false); private set
     /**
-     * «Проверь почту» is up: Needed for an email account whose address isn't
-     * confirmed (at sign-in, at start, or once the server answered 403
-     * email_not_verified): nothing else goes on until the link is pressed.
-     * Soft from «Аккаунт», with «Позже».
+     * «Проверь почту» is up: Needed once the server answered 403
+     * email_not_verified (or, with APP_REQUIRES_VERIFY, for any email account
+     * whose address isn't confirmed): nothing else goes on until the link is
+     * pressed. Soft, with «Позже», right after making an account and from «Аккаунт».
      */
     var verify by mutableStateOf<Verify?>(null); private set
     enum class Verify { Soft, Needed }
@@ -412,7 +418,7 @@ class AppModel(
             provider = auth.provider
             unconfirmed = provider == "password" && !auth.verified
             // An account made before the check, opened in this version for the first time.
-            if (unconfirmed) requireVerify()
+            if (unconfirmed && APP_REQUIRES_VERIFY) requireVerify()
         } catch (e: AuthError) {
             if (e.endsSession) signOut()
             else if (!loaded) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
@@ -1177,7 +1183,18 @@ class AppModel(
     fun openVerify() { verify = Verify.Soft }
 
     /** «Позже»: on to the app, only while the server doesn't ask for it. */
-    fun laterVerify() { if (verify == Verify.Soft) verify = null }
+    fun laterVerify() {
+        if (verify != Verify.Soft) return
+        verify = null
+        verifyMade = false
+        openPending()
+    }
+
+    /** An add or a pairing that waited for sign-in (and for «Проверь почту»). */
+    private fun openPending() {
+        pendingAdd?.let { pendingAdd = null; openAdding(it); return }
+        pendingPair?.let { pendingPair = null; openPairing(it) }
+    }
 
     /**
      * «Я подтвердил(а)», or back in the app: reloads the account and takes a
@@ -1200,9 +1217,8 @@ class AppModel(
             if (receiveHere && foreground) stream.start()
             scope.launch { reload() }
             refreshPush()
-            pendingAdd?.let { pendingAdd = null; openAdding(it); return null }
-            pendingPair?.let { pendingPair = null; openPairing(it) }
         }
+        if (signedIn) openPending()
         return null
     }
 
@@ -1246,7 +1262,7 @@ class AppModel(
         unconfirmed = provider == "password" && !auth.verified
         tab = Tab.Hearts
         if (!prefs.getBoolean("howItWorksSeen", false)) howItWorks = true
-        if (unconfirmed) {
+        if (unconfirmed && APP_REQUIRES_VERIFY) {
             // The address first; the book, the socket and an add or a
             // pairing waiting here come after the link (checkVerified).
             verifyMade = made
@@ -1256,8 +1272,14 @@ class AppModel(
         if (receiveHere && foreground) stream.start()
         scope.launch { reload() }
         refreshPush()
-        pendingAdd?.let { pendingAdd = null; openAdding(it); return }
-        pendingPair?.let { pendingPair = null; openPairing(it) }
+        if (unconfirmed && made) {
+            // Just made: the email went; the screen says so, with «Позже»,
+            // and an add or a pairing waiting here comes after it.
+            verifyMade = true
+            verify = Verify.Soft
+            return
+        }
+        openPending()
     }
 
     /** «Выйти»: this phone's device goes first, while it still can say so (spec B5). */
@@ -1397,13 +1419,13 @@ class AppModel(
     }
 
     fun demoShowNotifyIntro() { notifyIntro = true }
-    /** `made`: the account was made just now; otherwise one made before, opened again. */
+    /** `made`: the account was made just now (with «Позже»); otherwise the server asked for it. */
     fun demoShowVerify(made: Boolean) {
         provider = "password"
         unconfirmed = true
         verifySentAt = System.currentTimeMillis() - 20_000
         verifyMade = made
-        verify = Verify.Needed
+        verify = if (made) Verify.Soft else Verify.Needed
     }
     fun demoUnconfirmed() { provider = "password"; unconfirmed = true }
     fun demoShowHowItWorks() { howItWorks = true }

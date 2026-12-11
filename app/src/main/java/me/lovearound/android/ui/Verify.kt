@@ -51,10 +51,10 @@ private const val RESEND_AFTER_MS = 60_000L
 
 /**
  * «Проверь почту»: an account made with an email and a password confirms its
- * address by the link in Firebase's email. Right after making it, at every
- * start or sign-in until then, and when the server answers 403
- * email_not_verified: without «Позже», the app waits for it. From «Аккаунт»,
- * with «Позже». Coming back to the app checks by itself (AppModel.becameActive).
+ * address by the link in Firebase's email. Right after making it and from
+ * «Аккаунт», with «Позже»; when the server answers 403 email_not_verified (or
+ * with AppModel.APP_REQUIRES_VERIFY), without it: the app waits for the link.
+ * Coming back to the app checks by itself (AppModel.becameActive).
  */
 @Composable
 fun VerifyScreen(model: AppModel) {

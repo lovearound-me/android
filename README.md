@@ -25,13 +25,14 @@ Android 8 and newer.
   storage, left out of backups.
 - **«Проверь почту»** (`ui/Verify.kt`): an account made here with an email and
   a password gets Firebase's email with a link (`accounts:sendOobCode`
-  VERIFY_EMAIL, in the app's language) and this screen, without «Позже»:
-  an email account whose address isn't confirmed (made before the check too)
-  gets it at every start and sign-in, and the book, the socket and push wait
-  for the link. «Я подтвердил(а)» (and coming back to the app) looks the
-  account up and takes a fresh ID token, which then carries `email_verified`.
-  The server does not check yet; its 403 `email_not_verified` (a check it will
-  switch on later) brings the same screen.
+  VERIFY_EMAIL, in the app's language) and this screen with «Позже»; «Аккаунт»
+  says «Почта не подтверждена» until then. The server's 403
+  `email_not_verified` (a check it will switch on later) brings the screen
+  without «Позже»: the book, the socket and push wait for the link.
+  `AppModel.APP_REQUIRES_VERIFY` (off) would do that for every unconfirmed
+  email account at start and sign-in, without the server. «Я подтвердил(а)»
+  (and coming back to the app) looks the account up and takes a fresh ID
+  token, which then carries `email_verified`.
 - **«Сердечки»**: «Кому-нибудь» (once an hour) and the close people in
   circles three to a row, «＋», «Вся книга». A tap sends.
 - **«Книга»**: «Рядом» in its order («Порядок»: drag by the handle), the
