@@ -13,8 +13,12 @@ import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import kotlinx.coroutines.delay
 import java.io.IOException
+import java.net.NoRouteToHostException
+import java.net.UnknownHostException
 import java.time.ZoneId
+import java.util.UUID
 
 /** needed-server's REST API (server repo, docs/schema.md), with a Firebase ID token. */
 class Api(private val auth: Auth) {
@@ -29,7 +33,7 @@ class Api(private val auth: Auth) {
     suspend fun addContact(code: String, label: String, close: Boolean, color: Int): Contact =
         json.decodeFromString(request("POST", "v1/contacts", buildJsonObject {
             put("code", code); put("label", label); put("close", close); put("color", color)
-        }))
+        }, creates = true))
 
     suspend fun updateContact(id: String, label: String? = null, position: Int? = null, close: Boolean? = null, color: Int? = null) {
         request("PATCH", "v1/contacts/$id", buildJsonObject {
@@ -46,7 +50,7 @@ class Api(private val auth: Auth) {
         request("POST", "v1/events", buildJsonObject {
             put("type", "signal")
             put("to", buildJsonObject { put("contact", contactId) })
-        })
+        }, creates = true)
     }
 
     /** 202 even with nobody online to take it; 429 if one already went this hour. */
@@ -54,7 +58,7 @@ class Api(private val auth: Auth) {
         request("POST", "v1/events", buildJsonObject {
             put("type", "signal")
             put("to", buildJsonObject { put("anyone", true) })
-        })
+        }, creates = true)
     }
 
     suspend fun devices(): List<Device> {
@@ -68,7 +72,7 @@ class Api(private val auth: Auth) {
         val created = json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
             put("name", name); put("kind", "custom")
             put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
-        }))
+        }, creates = true))
         return created.device to created.token
     }
 
@@ -82,7 +86,7 @@ class Api(private val auth: Auth) {
             put("name", name); put("setup", "bluetooth")
             put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
             put("tz", ZoneId.systemDefault().id)
-        }))
+        }, creates = true))
         return created.device to created.token
     }
 
@@ -93,7 +97,7 @@ class Api(private val auth: Auth) {
             put("name", name); put("setup", "bluetooth"); put("link", "phone")
             put("capabilities", JsonArray(capabilities.map { JsonPrimitive(it) }))
             put("tz", ZoneId.systemDefault().id)
-        })).device
+        }, creates = true)).device
     }
 
     /**
@@ -125,7 +129,7 @@ class Api(private val auth: Auth) {
 
     /** A toy's button: the target is a signal's `to`, pasted as it is. */
     suspend fun signal(to: JsonElement) {
-        request("POST", "v1/events", buildJsonObject { put("type", "signal"); put("to", to) })
+        request("POST", "v1/events", buildJsonObject { put("type", "signal"); put("to", to) }, creates = true)
     }
 
     suspend fun deleteDevice(id: String) { request("DELETE", "v1/devices/$id") }
@@ -156,7 +160,7 @@ class Api(private val auth: Auth) {
         return json.decodeFromString<Created>(request("POST", "v1/devices", buildJsonObject {
             put("kind", "android"); put("name", name)
             put("capabilities", JsonArray(listOf(JsonPrimitive("receive"))))
-        })).device
+        }, creates = true)).device
     }
 
     /**
@@ -169,25 +173,47 @@ class Api(private val auth: Auth) {
 
     suspend fun deleteMe() { request("DELETE", "v1/me") }
 
-    private suspend fun request(method: String, path: String, body: JsonElement? = null): String = withContext(Dispatchers.IO) {
-        for (attempt in 0..1) {
-            val token = auth.token(forceRefresh = attempt > 0)
+    /**
+     * `creates`: a POST that makes something (a device, a person, a heart).
+     * It carries an `Idempotency-Key`, the same on every try of this call,
+     * and is tried once more when the connection broke under it: OkHttp
+     * repeats a request on a pooled connection that turns out dead, but not
+     * every such case (a timeout once the request went, a route it has
+     * already failed on). With the key the server makes it once however
+     * many tries reached it (lovearound-me/ios#3); a server that doesn't
+     * know the header ignores it.
+     */
+    private suspend fun request(method: String, path: String, body: JsonElement? = null, creates: Boolean = false): String = withContext(Dispatchers.IO) {
+        val key = if (creates) UUID.randomUUID().toString() else null
+        var refreshed = false
+        var retried = false
+        while (true) {
+            val token = auth.token(forceRefresh = refreshed)
             val builder = Request.Builder()
                 .url(Config.API_BASE + path)
                 .header("Authorization", "Bearer $token")
                 .header("X-Client", Config.client)
+            key?.let { builder.header("Idempotency-Key", it) }
             val payload = body?.toString()?.toRequestBody("application/json".toMediaType())
             builder.method(method, payload ?: if (method == "POST" || method == "PUT" || method == "PATCH") ByteArray(0).toRequestBody() else null)
             val response = try {
                 http.newCall(builder.build()).execute()
             } catch (e: IOException) {
+                if (key != null && !retried && Retry.worthIt(e)) {
+                    retried = true
+                    delay(Retry.PAUSE_MS)
+                    continue
+                }
                 throw ApiError.Network
             }
             response.use {
                 val text = it.body?.string() ?: ""
                 // Once more with a fresh token. Refused again, it stays a 401 and
                 // the session is kept: the fault is on the server's side.
-                if (it.code == 401 && attempt == 0) return@use
+                if (it.code == 401 && !refreshed) {
+                    refreshed = true
+                    return@use
+                }
                 if (it.code !in 200..299) {
                     // `error` is for people and may change; `code` is for programs.
                     val said = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
@@ -197,6 +223,20 @@ class Api(private val auth: Auth) {
                 return@withContext text
             }
         }
-        throw ApiError.Status(401, "unauthorized")
+        @Suppress("UNREACHABLE_CODE")
+        throw IllegalStateException()
+    }
+
+    /** When a creating POST is tried again. */
+    object Retry {
+        const val PAUSE_MS = 300L
+
+        /**
+         * The connection broke (reset, closed, timed out), not a phone
+         * without any network (no host found, no route) or a call that was
+         * called off: there is nothing to repeat then.
+         */
+        fun worthIt(e: IOException): Boolean =
+            e !is UnknownHostException && e !is NoRouteToHostException && e.message != "Canceled"
     }
 }
