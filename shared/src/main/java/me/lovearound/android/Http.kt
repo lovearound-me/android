@@ -15,6 +15,11 @@ sealed class ApiError : Exception() {
      */
     data class Status(val code: Int, val error: String, val reason: String = "", override val retryAfter: Int? = null) : ApiError()
     data object Network : ApiError()
+    /**
+     * 409 `idempotency_done`: a repeat with the same `Idempotency-Key` whose first did
+     * reach the server and was done; no answer comes again.
+     */
+    data object Done : ApiError()
 
     /** A 13th close person: «Рядом» holds 12. */
     val tooManyClose: Boolean get() = this is Status && code == 409 && reason == "too_many_close"
@@ -26,12 +31,15 @@ sealed class ApiError : Exception() {
     override val message: String
         get() {
             if (this is Network) return tr("Нет связи, проверь интернет")
+            if (this is Done) return tr("Сервер не ответил, попробуй ещё раз")
             val s = this as Status
             if (s.reason == "own_code") return tr("Это твоя собственная ссылка")
             if (s.code == 400 && s.reason == "code") return tr("Не похоже на ссылку-приглашение")
             if (s.reason == "book_full") return tr("В списке уже 200 человек")
             if (tooManyClose) return tr("Рядом уже 12 человек: сначала убери кого-нибудь.")
             if (s.reason == "no_token") return tr("Подключи заново по коду")
+            // The first try with this key failed on the server; the next try takes a new key.
+            if (s.reason == "idempotency_failed") return tr("Сервер не ответил, попробуй ещё раз")
             if (s.reason == "too_many_devices") return tr("Устройств уже много, отключи лишние")
             return when (s.code) {
                 401 -> tr("Сервер не принял вход, попробуй чуть позже")

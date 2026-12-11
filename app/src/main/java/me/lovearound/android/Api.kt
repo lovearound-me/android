@@ -30,10 +30,15 @@ class Api(private val auth: Auth) {
     }
 
     /** Answers the same whether or not the code belongs to anyone. */
-    suspend fun addContact(code: String, label: String, close: Boolean, color: Int): Contact =
+    /** A repeat that finds it already added reads the list and takes it from there. */
+    suspend fun addContact(code: String, label: String, close: Boolean, color: Int): Contact = try {
         json.decodeFromString(request("POST", "v1/contacts", buildJsonObject {
             put("code", code); put("label", label); put("close", close); put("color", color)
         }, creates = true))
+    } catch (e: ApiError.Done) {
+        contacts().lastOrNull { it.inviteUrl?.endsWith("/$code") == true || it.label == label }
+            ?: throw ApiError.Status(404, "")
+    }
 
     suspend fun updateContact(id: String, label: String? = null, position: Int? = null, close: Boolean? = null, color: Int? = null) {
         request("PATCH", "v1/contacts/$id", buildJsonObject {
@@ -181,12 +186,15 @@ class Api(private val auth: Auth) {
      * every such case (a timeout once the request went, a route it has
      * already failed on). With the key the server makes it once however
      * many tries reached it (lovearound-me/ios#3); a server that doesn't
-     * know the header ignores it.
+     * know the header ignores it. A repeat of a new device gets that device
+     * with a new token; of a contact, 409 `idempotency_done` ([ApiError.Done]);
+     * one that came while the first still runs waits for it here.
      */
     private suspend fun request(method: String, path: String, body: JsonElement? = null, creates: Boolean = false): String = withContext(Dispatchers.IO) {
         val key = if (creates) UUID.randomUUID().toString() else null
         var refreshed = false
         var retried = false
+        var waited = 0
         while (true) {
             val token = auth.token(forceRefresh = refreshed)
             val builder = Request.Builder()
@@ -217,6 +225,19 @@ class Api(private val auth: Auth) {
                 if (it.code !in 200..299) {
                     // `error` is for people and may change; `code` is for programs.
                     val said = try { json.parseToJsonElement(text).jsonObject } catch (e: Exception) { null }
+                    val reason = said?.get("code").asText ?: ""
+                    // Our repeat came while the first with this key still runs on the
+                    // server: wait as it says and ask again, a few times.
+                    if (it.code == 409 && reason == "idempotency_in_flight" && waited < 3) {
+                        waited++
+                        delay((retryAfterOf(said, it.header("Retry-After")) ?: 1).coerceIn(1, 5) * 1000L)
+                        return@use
+                    }
+                    if (it.code == 409 && reason == "idempotency_done") {
+                        // An event needs no answer: done is done.
+                        if (path == "v1/events") return@withContext ""
+                        throw ApiError.Done
+                    }
                     throw ApiError.Status(it.code, said?.get("error").asText ?: "", said?.get("code").asText ?: "",
                         if (it.code == 429) retryAfterOf(said, it.header("Retry-After")) else null)
                 }
