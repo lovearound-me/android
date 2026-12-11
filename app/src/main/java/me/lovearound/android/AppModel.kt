@@ -166,7 +166,7 @@ class AppModel(
     val auth = Auth(context)
     val api = Api(auth).also { api ->
         // On the thread of the call: the screen changes on the main one.
-        api.onNotVerified = { scope.launch { mustVerify() } }
+        api.onNotVerified = { scope.launch { requireVerify() } }
     }
     val stream = Stream(context, auth, scope)
     /** Bluetooth: the nearby search and the toys this phone talks for. */
@@ -178,12 +178,15 @@ class AppModel(
     /** Signed in with an email and a password whose address isn't confirmed (as the last ID token says). */
     var unconfirmed by mutableStateOf(false); private set
     /**
-     * «Проверь почту» is up: Soft right after making the account or from
-     * «Аккаунт» («Позже» goes on), Needed once the server answered 403
-     * email_not_verified (nothing works until the link is pressed).
+     * «Проверь почту» is up: Needed for an email account whose address isn't
+     * confirmed (at sign-in, at start, or once the server answered 403
+     * email_not_verified): nothing else goes on until the link is pressed.
+     * Soft from «Аккаунт», with «Позже».
      */
     var verify by mutableStateOf<Verify?>(null); private set
     enum class Verify { Soft, Needed }
+    /** The account was made just now: the screen says the email went out. */
+    var verifyMade by mutableStateOf(false); private set
     /** When the last email with the link went from here: one a minute at most. */
     var verifySentAt by mutableStateOf(prefs.getLong("verifySentAt", 0)); private set
     var inviteUrl by mutableStateOf<String?>(null); private set
@@ -357,6 +360,11 @@ class AppModel(
                 signedIn = true
                 email = it.email
                 ownDeviceId = OwnDevice.idFor(prefs.getString("ownDevice", null), it.uid)
+                // Not confirmed at the last look: the screen at once, no book behind it.
+                if (prefs.getBoolean("verifyNeeded", false)) {
+                    verify = Verify.Needed
+                    unconfirmed = true
+                }
                 drawLastSeen()
                 toys.start()
             }
@@ -403,6 +411,8 @@ class AppModel(
             keepForNextStart()
             provider = auth.provider
             unconfirmed = provider == "password" && !auth.verified
+            // An account made before the check, opened in this version for the first time.
+            if (unconfirmed) requireVerify()
         } catch (e: AuthError) {
             if (e.endsSession) signOut()
             else if (!loaded) show(tr("Нет связи с сервером. Попробуем ещё раз чуть позже."), failed = true)
@@ -1122,14 +1132,10 @@ class AppModel(
         busy = true
         return try {
             val made = auth.signInWithEmail(email, password)
-            didSignIn()
-            if (made) {
-                // The link to confirm the address; not sent (offline, too many
-                // tries): «Отправить ещё раз» is on the screen that follows.
-                verify = Verify.Soft
-                unconfirmed = true
-                sendVerification()
-            }
+            // The link to confirm the address; not sent (offline, too many
+            // tries): «Отправить ещё раз» is on the screen that follows.
+            if (made) sendVerification()
+            didSignIn(made)
             null
         } catch (e: Exception) {
             e.message ?: tr("Не получилось войти. Попробуй ещё раз.")
@@ -1153,12 +1159,16 @@ class AppModel(
         }
     }
 
-    /** The server refused this account until its address is confirmed. */
-    private fun mustVerify() {
+    /**
+     * An email account whose address isn't confirmed (or the server refused it
+     * so): «Проверь почту» without «Позже», the socket at rest, until the link.
+     */
+    private fun requireVerify() {
         if (!signedIn || verify == Verify.Needed) return
         stream.stop()
         verify = Verify.Needed
         unconfirmed = true
+        if (demo == null) prefs.edit().putBoolean("verifyNeeded", true).apply()
         // An account made before there were emails, or one sent long ago: one goes now.
         if (System.currentTimeMillis() - verifySentAt > 3_600_000) scope.launch { sendVerification() }
     }
@@ -1183,11 +1193,15 @@ class AppModel(
         if (!done) return if (quiet) null else tr("Пока не видим подтверждения. Нажми ссылку в письме и попробуй ещё раз.")
         val was = verify
         verify = null
+        verifyMade = false
         unconfirmed = false
+        prefs.edit().remove("verifyNeeded").apply()
         if (was == Verify.Needed && signedIn) {
             if (receiveHere && foreground) stream.start()
             scope.launch { reload() }
             refreshPush()
+            pendingAdd?.let { pendingAdd = null; openAdding(it); return null }
+            pendingPair?.let { pendingPair = null; openPairing(it) }
         }
         return null
     }
@@ -1223,7 +1237,7 @@ class AppModel(
         didSignIn()
     }
 
-    private fun didSignIn() {
+    private fun didSignIn(made: Boolean = false) {
         signInProblem = null
         signedIn = true
         email = auth.session?.email
@@ -1232,6 +1246,13 @@ class AppModel(
         unconfirmed = provider == "password" && !auth.verified
         tab = Tab.Hearts
         if (!prefs.getBoolean("howItWorksSeen", false)) howItWorks = true
+        if (unconfirmed) {
+            // The address first; the book, the socket and an add or a
+            // pairing waiting here come after the link (checkVerified).
+            verifyMade = made
+            requireVerify()
+            return
+        }
         if (receiveHere && foreground) stream.start()
         scope.launch { reload() }
         refreshPush()
@@ -1269,6 +1290,8 @@ class AppModel(
         provider = null
         unconfirmed = false
         verify = null
+        verifyMade = false
+        if (demo == null) prefs.edit().remove("verifyNeeded").apply()
         inviteUrl = null
         contacts = emptyList()
         loaded = false
@@ -1374,11 +1397,13 @@ class AppModel(
     }
 
     fun demoShowNotifyIntro() { notifyIntro = true }
-    fun demoShowVerify(needed: Boolean) {
+    /** `made`: the account was made just now; otherwise one made before, opened again. */
+    fun demoShowVerify(made: Boolean) {
         provider = "password"
         unconfirmed = true
         verifySentAt = System.currentTimeMillis() - 20_000
-        verify = if (needed) Verify.Needed else Verify.Soft
+        verifyMade = made
+        verify = Verify.Needed
     }
     fun demoUnconfirmed() { provider = "password"; unconfirmed = true }
     fun demoShowHowItWorks() { howItWorks = true }

@@ -136,7 +136,7 @@ class Demo(val name: String) {
             }
             "notifyIntro" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowNotifyIntro() }
             // «Проверь почту»: just made (with «Позже»), and refused by the server (without).
-            "verify", "verifyNeeded" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowVerify(needed = name == "verifyNeeded") }
+            "verify", "verifyNeeded" -> { model.demoSet(signedIn = true, contacts = people); model.demoShowVerify(made = name == "verify") }
             "settingsUnconfirmed" -> {
                 model.demoSet(signedIn = true, contacts = people, tab = AppModel.Tab.Settings)
                 model.settingsPath = listOf(AppModel.SettingsPage.Account)

@@ -51,10 +51,10 @@ private const val RESEND_AFTER_MS = 60_000L
 
 /**
  * «Проверь почту»: an account made with an email and a password confirms its
- * address by the link in Firebase's email. Right after making it and from
- * «Аккаунт» with «Позже»; when the server answers 403 email_not_verified,
- * without it, since nothing works until then. Coming back to the app checks
- * by itself (AppModel.becameActive).
+ * address by the link in Firebase's email. Right after making it, at every
+ * start or sign-in until then, and when the server answers 403
+ * email_not_verified: without «Позже», the app waits for it. From «Аккаунт»,
+ * with «Позже». Coming back to the app checks by itself (AppModel.becameActive).
  */
 @Composable
 fun VerifyScreen(model: AppModel) {
@@ -86,7 +86,7 @@ fun VerifyScreen(model: AppModel) {
             Icon(Icons.Filled.Email, null, tint = C.heart, modifier = Modifier.size(40.dp))
         }
         Text(tr("Проверь почту"), color = C.ink, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 22.dp))
-        val text = if (needed) tr("Осталось подтвердить почту: нажми ссылку в письме, которое пришло на {email}.", "email" to "\u0000")
+        val text = if (!model.verifyMade) tr("Осталось подтвердить почту: нажми ссылку в письме, которое пришло на {email}.", "email" to "\u0000")
         else tr("Отправили письмо на {email}. Нажми ссылку в нём, чтобы подтвердить, что почта твоя.", "email" to "\u0000")
         val (before, after) = text.split("\u0000").let { it[0] to it.getOrElse(1) { "" } }
         Text(buildAnnotatedString {
