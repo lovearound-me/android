@@ -187,7 +187,7 @@ class Api(private val auth: Auth) {
      * already failed on). With the key the server makes it once however
      * many tries reached it (lovearound-me/ios#3); a server that doesn't
      * know the header ignores it. A repeat of a new device gets that device
-     * with a new token; of a contact, 409 `idempotency_done` ([ApiError.Done]);
+     * with a new token; of a contact, 409 `idempotency_repeat` ([ApiError.Done]);
      * one that came while the first still runs waits for it here.
      */
     private suspend fun request(method: String, path: String, body: JsonElement? = null, creates: Boolean = false): String = withContext(Dispatchers.IO) {
@@ -233,7 +233,7 @@ class Api(private val auth: Auth) {
                         delay((retryAfterOf(said, it.header("Retry-After")) ?: 1).coerceIn(1, 5) * 1000L)
                         return@use
                     }
-                    if (it.code == 409 && reason == "idempotency_done") {
+                    if (it.code == 409 && reason == "idempotency_repeat") {
                         // An event needs no answer: done is done.
                         if (path == "v1/events") return@withContext ""
                         throw ApiError.Done

@@ -16,8 +16,8 @@ sealed class ApiError : Exception() {
     data class Status(val code: Int, val error: String, val reason: String = "", override val retryAfter: Int? = null) : ApiError()
     data object Network : ApiError()
     /**
-     * 409 `idempotency_done`: a repeat with the same `Idempotency-Key` whose first did
-     * reach the server and was done; no answer comes again.
+     * 409 `idempotency_repeat`: a repeat with the same `Idempotency-Key`; the first did
+     * reach the server, and no answer comes again.
      */
     data object Done : ApiError()
 
@@ -38,8 +38,6 @@ sealed class ApiError : Exception() {
             if (s.reason == "book_full") return tr("В списке уже 200 человек")
             if (tooManyClose) return tr("Рядом уже 12 человек: сначала убери кого-нибудь.")
             if (s.reason == "no_token") return tr("Подключи заново по коду")
-            // The first try with this key failed on the server; the next try takes a new key.
-            if (s.reason == "idempotency_failed") return tr("Сервер не ответил, попробуй ещё раз")
             if (s.reason == "too_many_devices") return tr("Устройств уже много, отключи лишние")
             return when (s.code) {
                 401 -> tr("Сервер не принял вход, попробуй чуть позже")
