@@ -31,7 +31,7 @@ android {
         // Above every phone build: both bundles share the listing, so their
         // numbers must never meet.
         versionCode = 100_000_000 + (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "1.0"
+        versionName = "1.1"
         buildConfigField("String", "CLIENT", "\"wearos\"")
     }
 
