@@ -125,9 +125,11 @@ fun VerifyScreen(model: AppModel) {
                 modifier = Modifier.fillMaxWidth().padding(top = 4.dp))
         }
         Spacer(Modifier.weight(1f))
-        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 28.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        // Alone, without «Позже», the way out is in the middle like the rest.
+        Row(Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+            horizontalArrangement = if (needed) Arrangement.Center else Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
             TextLink(tr("Не та почта? Выйти"), C.muted) { scope.launch { model.signOutHere() } }
-            Spacer(Modifier.weight(1f))
             if (!needed) TextLink(tr("Позже"), C.link) { model.laterVerify() }
         }
     }
