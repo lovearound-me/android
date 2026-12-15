@@ -30,7 +30,7 @@ android {
         targetSdk = 36
         // The build number goes up with every upload to Google Play; CI sets it.
         versionCode = (System.getenv("VERSION_CODE") ?: "1").toInt()
-        versionName = "1.1"
+        versionName = "1.2"
         buildConfigField("String", "CLIENT", "\"android\"")
         // «Посмотреть на примере»: a made-up board and toy to walk the
         // «Устройства» screens without hardware. In debug builds, and in a
