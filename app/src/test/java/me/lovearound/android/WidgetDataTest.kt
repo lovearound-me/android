@@ -94,11 +94,4 @@ class WidgetDataTest {
         assertEquals("🐱", WidgetData.Person("1", "🐱 Котик").initial)
         assertEquals("♥", WidgetData.Person("1", "  ").initial)
     }
-
-    @Test fun anyoneWaitsAnHourAfterAWidgetSentOne() {
-        AppModel.noteSent(context, AppModel.ANYONE_ID)
-        val wait = AppModel.anyoneWait(context)
-        assertEquals(60, wait)
-        assertNull(AppModel.anyoneWait(context, java.time.Instant.now().plusSeconds(3601)))
-    }
 }

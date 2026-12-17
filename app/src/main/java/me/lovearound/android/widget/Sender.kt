@@ -1,10 +1,12 @@
 package me.lovearound.android.widget
 
 import android.content.Context
+import android.os.SystemClock
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import me.lovearound.android.AnyoneWait
 import me.lovearound.android.Api
 import me.lovearound.android.ApiError
 import me.lovearound.android.AppModel
@@ -25,12 +27,14 @@ object Sender {
         val app = context.applicationContext
         val model = LoveAround.model?.takeIf { it.demo == null }
         val anyone = id == WidgetData.ANYONE
+        val wait = AnyoneWait.of(app)
         // Once an hour, as in the app.
-        if (anyone && (model?.anyoneWait() ?: AppModel.anyoneWait(app)) != null) {
+        if (anyone && wait.minutes() != null) {
             return tr("Кому-нибудь на свете уже улетело в этот час.")
         }
         val api = model?.api ?: Api(Auth(app))
         WidgetData.sent(app, id)
+        val startedAt = SystemClock.elapsedRealtime()
         var refused: Exception? = null
         val problem = try {
             if (anyone) api.signalAnyone() else api.signal(id)
@@ -50,13 +54,14 @@ object Sender {
         }
         // Sent from elsewhere this hour: the server says how long is left, and the wait shows it.
         val tooMany = (refused as? ApiError)?.takeIf { anyone && it.status == 429 }
-        val refusedAt = tooMany?.retryAfter?.let { AppModel.anyoneRefusedAt(java.time.Instant.now(), it) }
-        if (refusedAt != null) withContext(Dispatchers.Main) {
-            if (model != null) model.sentElsewhere(id, refusedAt) else AppModel.noteSent(app, id, refusedAt.toEpochMilli())
-        }
+        tooMany?.retryAfter?.let { withContext(Dispatchers.Main) { wait.refused(it) } }
         if (problem == null) {
             withContext(Dispatchers.Main) {
-                if (model != null) model.sentElsewhere(id) else AppModel.noteSent(app, id)
+                when {
+                    anyone -> wait.accepted(startedAt)
+                    model != null -> model.sentElsewhere(id)
+                    else -> AppModel.noteSent(app, id)
+                }
             }
             // The bubble's ♥ goes out again.
             Widgets.scope.launch { delay(WidgetData.SENT_FOR + 100); Widgets.refresh(app) }

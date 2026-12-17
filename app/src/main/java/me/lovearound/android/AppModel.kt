@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.SystemClock
 import android.provider.Settings
 import android.os.VibrationEffect
 import android.os.Vibrator
@@ -12,6 +13,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.MainScope
@@ -50,6 +52,8 @@ class AppModel(
     val demo: Demo?,
     /** The made-up account a tester without hardware walks («Посмотреть на примере»): a second model over the real one, which it never touches. */
     val isSample: Boolean = false,
+    /** The request of «Кому-нибудь»; a test answers it itself. */
+    private val signalAnyone: suspend (Api) -> Unit = { it.signalAnyone() },
 ) {
     enum class Tab { Hearts, Book, Toys, Settings }
     enum class PauseLength { Hour, UntilMorning, UntilResumed }
@@ -102,32 +106,13 @@ class AppModel(
 
         private val sentMap = MapSerializer(String.serializer(), Long.serializer())
 
-        /** Whole minutes until the next signal to anyone, with the app not running. */
-        fun anyoneWait(context: Context, now: Instant = Instant.now()): Int? {
-            val at = context.getSharedPreferences("app", Context.MODE_PRIVATE).getLong("anyoneSentAt", 0)
-            val left = at + 3_600_000 - now.toEpochMilli()
-            return if (at > 0 && left > 0) ((left + 59_999) / 60_000).toInt() else null
-        }
-
-        /**
-         * «Кому-нибудь на свете» refused with 429: when it counts as sent, so the
-         * wait shown is the server's own. Unknown: a whole hour from now.
-         */
-        fun anyoneRefusedAt(now: Instant, retryAfter: Int?): Instant =
-            if (retryAfter == null) now else now.minusSeconds(3600L - retryAfter.coerceIn(0, 3600))
-
         /** A widget or a quick setting sent one with the app not running: as if from here. */
-        fun noteSent(context: Context, id: String, at: Long = System.currentTimeMillis()) {
+        fun noteSent(context: Context, id: String) {
             val prefs = context.getSharedPreferences("app", Context.MODE_PRIVATE)
-            val now = at
-            if (id == ANYONE_ID) {
-                prefs.edit().putLong("anyoneSentAt", now).apply()
-                return
-            }
             val last = prefs.getString("lastSent", null)?.let {
                 try { json.decodeFromString(sentMap, it) } catch (e: Exception) { null }
             } ?: emptyMap()
-            prefs.edit().putString("lastSent", json.encodeToString(sentMap, last + (id to now)))
+            prefs.edit().putString("lastSent", json.encodeToString(sentMap, last + (id to System.currentTimeMillis())))
                 .putBoolean("starting", false).apply()
         }
 
@@ -276,7 +261,10 @@ class AppModel(
         private set
     var receiveHere by mutableStateOf(prefs.getBoolean("receiveHere", true)); private set
     var acceptAnyone by mutableStateOf(prefs.getBoolean("acceptAnyone", true)); private set
-    var anyoneSentAt by mutableStateOf(prefs.getLong("anyoneSentAt", 0).takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) }); private set
+    /** The hour between signals to anyone. */
+    val anyoneWait = if (demo != null) AnyoneWait(prefs) else AnyoneWait.of(context)
+    /** One to anyone is on its way: no answer from the server yet. */
+    var sendingAnyone by mutableStateOf(false); private set
     var pausedUntil by mutableStateOf(prefs.getLong("pausedUntil", 0).takeIf { it > 0 }?.let { Instant.ofEpochMilli(it) }); private set
     var quietHours by mutableStateOf(prefs.getString("quietHours", null)?.let {
         try { json.decodeFromString(QuietHours.serializer(), it) } catch (e: Exception) { null }
@@ -305,6 +293,7 @@ class AppModel(
     private var pendingPair: String? = null
     private var toastJob: Job? = null
     private var outgoingJob: Job? = null
+    private var anyoneSend: Job? = null
     private var goingOffline: Job? = null
     private var saving: Job? = null
     private var reorderSave: Job? = null
@@ -347,6 +336,7 @@ class AppModel(
         if (demo != null) prefs.edit().clear().apply()
         stream.anyone = acceptAnyone
         stream.onSignal = { receive() }
+        stream.onLimits = { seconds, openedAt -> anyoneWait.told(seconds, openedAt) }
         stream.onAuthLost = { signOut() }
         stream.onOnline = { connectionChanged(it) }
         stream.onSync = {
@@ -445,58 +435,71 @@ class AppModel(
     /**
      * One random person who takes them, once an hour. The server spends the
      * hour on the try even with nobody online, so «улетело» is all the
-     * sender ever learns.
+     * sender ever learns, and only once the server took it: another device
+     * may have spent the hour. Until then the circle shows it is on its way.
      */
     fun sendToAnyone(star: Color) {
-        if (anyoneWait() != null) return
-        markAnyoneSent(Instant.now())
-        sent(ANYONE_ID, star, tr("Кому-нибудь на свете — улетело ✨")) { it.signalAnyone() }
+        if (sendingAnyone || anyoneWait.minutes() != null) return
+        buzz(30)
+        val startedAt = SystemClock.elapsedRealtime()
+        if (demo != null) { anyoneWent(star, startedAt); return }
+        sendingAnyone = true
+        anyoneSend = scope.launch {
+            // What `limits` says meanwhile goes into anyoneWait by itself; a
+            // failure leaves that as it is.
+            try {
+                signalAnyone(api)
+                anyoneWent(star, startedAt)
+            } catch (e: CancellationException) {
+                // Signed out: no longer ours to show.
+                throw e
+            } catch (e: AuthError) {
+                sendingAnyone = false
+                if (e.endsSession) signOut() else failedToSend()
+            } catch (e: Exception) {
+                sendingAnyone = false
+                if (e is ApiError && e.status == 429) {
+                    anyoneWait.refused(e.retryAfter)
+                    show(tr("Кому-нибудь на свете уже улетело в этот час."))
+                } else failedToSend()
+            }
+        }
+    }
+
+    private fun anyoneWent(star: Color, startedAt: Long) {
+        sendingAnyone = false
+        anyoneWait.accepted(startedAt)
+        justSent = ANYONE_ID
+        glow(Outgoing(star, stars = true, seed = Random.nextInt(1000), text = tr("Кому-нибудь на свете — улетело ✨")))
     }
 
     private fun sent(id: String, color: Color, text: String, call: suspend (Api) -> Unit) {
         buzz(30)
         justSent = id
-        glow(Outgoing(color, stars = id == ANYONE_ID, seed = Random.nextInt(1000), text = text))
+        glow(Outgoing(color, stars = false, seed = Random.nextInt(1000), text = text))
         if (demo != null) return
         scope.launch {
             try {
                 call(api)
             } catch (e: AuthError) {
                 justSent = null
-                if (e.endsSession) signOut() else failedToSend(id)
+                if (e.endsSession) signOut() else failedToSend()
             } catch (e: ApiError) {
-                when {
-                    e.status == 429 && id == ANYONE_ID -> {
-                        // Sent from another device this hour: the server says how long is left.
-                        justSent = null
-                        markAnyoneSent(anyoneRefusedAt(Instant.now(), e.retryAfter))
-                        show(tr("Кому-нибудь на свете уже улетело в этот час."))
-                    }
-                    e.status == 429 -> {
-                        justSent = null
-                        buzz(200)
-                        show(e.message, failed = true)
-                    }
-                    else -> failedToSend(id)
-                }
+                justSent = null
+                if (e.status == 429) {
+                    buzz(200)
+                    show(e.message, failed = true)
+                } else failedToSend()
             } catch (e: Exception) {
-                failedToSend(id)
+                justSent = null
+                failedToSend()
             }
         }
     }
 
-    private fun failedToSend(id: String) {
-        justSent = null
-        if (id == ANYONE_ID) markAnyoneSent(null)
+    private fun failedToSend() {
         buzz(200)
         show(tr("Не улетело, проверь интернет"), failed = true)
-    }
-
-    /** Whole minutes until the next signal to anyone, or null if it can go now. */
-    fun anyoneWait(now: Instant = Instant.now()): Int? {
-        val at = anyoneSentAt ?: return null
-        val left = at.plusSeconds(3600).toEpochMilli() - now.toEpochMilli()
-        return if (left > 0) ((left + 59_999) / 60_000).toInt() else null
     }
 
     fun glow(out: Outgoing) {
@@ -678,19 +681,10 @@ class AppModel(
         if (on) buzzPattern()
     }
 
-    /** A widget or a quick setting sent one while the app is running (`at`: refused, counts as sent then). */
-    fun sentElsewhere(id: String, at: Instant = Instant.now()) {
-        if (id == ANYONE_ID) {
-            markAnyoneSent(at)
-        } else {
-            lastSent = lastSent + (id to System.currentTimeMillis())
-            if (starting) markStarting(false)
-        }
-    }
-
-    private fun markAnyoneSent(at: Instant?) {
-        anyoneSentAt = at
-        prefs.edit().putLong("anyoneSentAt", at?.toEpochMilli() ?: 0).apply()
+    /** A widget or a quick setting sent one to a person while the app is running. */
+    fun sentElsewhere(id: String) {
+        lastSent = lastSent + (id to System.currentTimeMillis())
+        if (starting) markStarting(false)
     }
 
     private fun markStarting(on: Boolean) {
@@ -1345,7 +1339,9 @@ class AppModel(
         // Not carried over to whoever signs in here next.
         lastSent = emptyMap()
         applyPaused(null)
-        markAnyoneSent(null)
+        anyoneSend?.cancel()
+        sendingAnyone = false
+        anyoneWait.clear()
     }
 
     suspend fun deleteAccount() {
@@ -1391,7 +1387,7 @@ class AppModel(
 
     fun demoSet(
         signedIn: Boolean, contacts: List<Contact>, devices: List<Device> = emptyList(), tab: Tab = Tab.Hearts,
-        anyoneSentAt: Instant? = null, pausedUntil: Instant? = null, receiveHere: Boolean = true,
+        pausedUntil: Instant? = null, receiveHere: Boolean = true,
         quietHours: QuietHours? = null, starting: Boolean = false, sharedLoveId: Boolean = false,
         notificationsAllowed: Boolean = true, backgroundRestricted: Boolean = false, noGoogle: Boolean = false,
         bluetoothOff: Boolean = false,
@@ -1407,7 +1403,7 @@ class AppModel(
         ownDeviceId = Demo.OWN_PHONE.takeIf { id -> devices.any { it.id == id } }
         toys.demoNear(devices.filter { it.throughPhone }.map { it.id })
         this.tab = tab
-        this.anyoneSentAt = anyoneSentAt
+        anyoneWait.clear()
         this.receiveHere = receiveHere
         this.pausedUntil = pausedUntil
         this.quietHours = quietHours

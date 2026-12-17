@@ -14,8 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import me.lovearound.android.AppModel
-import me.lovearound.android.LoveAround
+import me.lovearound.android.AnyoneWait
 import me.lovearound.android.MainActivity
 import me.lovearound.android.R
 import me.lovearound.android.WidgetData
@@ -104,7 +103,6 @@ class AnyoneTile : HeartTile() {
     override fun target() = if (WidgetData.people(this) == null) null else WidgetData.ANYONE
     override fun label() = tr("Кому-нибудь")
     override fun idleSubtitle(): String {
-        val wait = LoveAround.model?.takeIf { it.demo == null }?.anyoneWait() ?: AppModel.anyoneWait(this)
-        return wait?.let { tr("через {n} мин", "n" to "$it") } ?: "Love Around"
+        return AnyoneWait.of(this).minutes()?.let { tr("через {n} мин", "n" to "$it") } ?: "Love Around"
     }
 }

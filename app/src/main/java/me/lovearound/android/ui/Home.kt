@@ -1,5 +1,6 @@
 package me.lovearound.android.ui
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.fadeIn
@@ -39,6 +40,7 @@ import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.NotificationsOff
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -46,6 +48,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -244,33 +247,40 @@ private fun Circles(model: AppModel) {
     }
 }
 
-/** «Кому-нибудь на свете»: a star among the people; dimmed, with the minutes left, while it waits. A test brings its own `clock`. */
+/**
+ * «Кому-нибудь на свете»: a star among the people. Its ring runs round while
+ * a heart is on its way, it fills once the server took it, and is dimmed,
+ * with the minutes left, while it waits. A test brings its own `clock`.
+ */
 @Composable
-fun AnyoneCircle(model: AppModel, size: androidx.compose.ui.unit.Dp = 76.dp, clock: () -> Instant = Instant::now) {
-    val sentAt = model.anyoneSentAt
+fun AnyoneCircle(model: AppModel, size: androidx.compose.ui.unit.Dp = 76.dp, clock: () -> Long = SystemClock::elapsedRealtime) {
+    val until = model.anyoneWait.until
     // Looked at anew on a send (an older `now` would say «через 61 мин»), every
     // half a minute, and on coming back: behind, the timer may have slept.
-    var now by remember(sentAt) { mutableStateOf(clock()) }
-    LaunchedEffect(sentAt) { while (true) { delay(30_000); now = clock() } }
+    var now by remember(until) { mutableLongStateOf(clock()) }
+    LaunchedEffect(until) { while (true) { delay(30_000); now = clock() } }
     LifecycleEventEffect(Lifecycle.Event.ON_START) { now = clock() }
-    val wait = model.anyoneWait(now)
+    val wait = model.anyoneWait.minutes(now)
     val sent = model.justSent == AppModel.ANYONE_ID
+    // The wait may be known before the answer is: shown with it, not before.
+    val sending = model.sendingAnyone
     val star = C.star
     val fill by animateColorAsState(if (sent) star else star.copy(alpha = 0.18f), label = "fill")
-    Pressable({ model.sendToAnyone(star) }, enabled = wait == null, label = tr("Кому-нибудь на свете")) {
+    Pressable({ model.sendToAnyone(star) }, enabled = wait == null && !sending, label = tr("Кому-нибудь на свете")) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Box(Modifier
                 .size(size)
-                .alpha(if (wait != null && !sent) 0.5f else 1f)
+                .alpha(if (wait != null && !sent && !sending) 0.5f else 1f)
                 .clip(CircleShape)
                 .background(fill)
-                .border(3.dp, star, CircleShape), contentAlignment = Alignment.Center) {
+                .border(3.dp, if (sending) star.copy(alpha = 0.25f) else star, CircleShape), contentAlignment = Alignment.Center) {
+                if (sending) CircularProgressIndicator(Modifier.size(size), color = star, strokeWidth = 3.dp, trackColor = Color.Transparent)
                 Icon(Icons.Filled.AutoAwesome, null, tint = if (sent) Color.White else star, modifier = Modifier.size(size * 0.42f))
             }
             Spacer(Modifier.height(7.dp))
             Text(tr("Кому-нибудь"), color = C.ink, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             // Always there, empty while the star is ready: a cell that grows after a send would push the grid.
-            Text(wait?.let { tr("через {n} мин", "n" to it.toString()) } ?: " ", color = C.muted, fontSize = 12.sp)
+            Text(wait?.takeIf { !sending }?.let { tr("через {n} мин", "n" to it.toString()) } ?: " ", color = C.muted, fontSize = 12.sp)
         }
     }
 }

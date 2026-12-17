@@ -2,6 +2,7 @@ package me.lovearound.android
 
 import android.content.Context
 import android.os.Looper
+import android.os.SystemClock
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -30,7 +31,6 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
-import java.time.Instant
 
 /** «Кому-нибудь» counts its hour down by itself, with nothing else happening in the app. */
 @RunWith(RobolectricTestRunner::class)
@@ -68,7 +68,7 @@ class AnyoneCircleTest {
         ahead = Duration.ofSeconds(-20)
         compose.setContent {
             LoveAroundTheme {
-                Box(Modifier.background(C.paper).padding(16.dp)) { AnyoneCircle(model, clock = { Instant.now().plus(ahead) }) }
+                Box(Modifier.background(C.paper).padding(16.dp)) { AnyoneCircle(model, clock = { SystemClock.elapsedRealtime() + ahead.toMillis() }) }
             }
         }
         run(100)

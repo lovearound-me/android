@@ -3,6 +3,7 @@ package me.lovearound.android
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
+import android.os.SystemClock
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -28,6 +29,13 @@ class Stream(context: Context, private val auth: Auth, private val scope: Corout
     var onSync: () -> Unit = {}
     /** A device's values, what it applied, its battery or its parts changed. */
     var onDevicesSync: () -> Unit = {}
+    /**
+     * `limits`: seconds until the account may send to anyone again (0: now),
+     * and when the socket that says so was opened (SystemClock.elapsedRealtime).
+     * After "ready" and after every signal to anyone, from any device; an
+     * older server never says it.
+     */
+    var onLimits: (anyoneIn: Int, openedAt: Long) -> Unit = { _, _ -> }
     /** True once the server said "ready" on the current socket, false when it is gone. */
     var onOnline: (Boolean) -> Unit = {}
 
@@ -106,9 +114,10 @@ class Stream(context: Context, private val auth: Auth, private val scope: Corout
                 .header("Authorization", "Bearer $token")
                 .header("X-Client", Config.client)
                 .build()
+            val openedAt = SystemClock.elapsedRealtime()
             socket = client.newWebSocket(request, object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
-                    scope.launch { if (gen == generation) handle(text) }
+                    scope.launch { if (gen == generation) handle(text, openedAt) }
                 }
 
                 override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
@@ -126,11 +135,16 @@ class Stream(context: Context, private val auth: Auth, private val scope: Corout
         }
     }
 
-    private fun handle(text: String) {
+    internal fun handle(text: String, openedAt: Long) {
         val msg = try { JSONObject(text) } catch (e: Exception) { return }
         when (msg.optString("type")) {
             "ready" -> { backoff = 1; online = true; onSync() }
             "sync" -> if (msg.optString("what") == "devices") onDevicesSync() else onSync()
+            "limits" -> {
+                // Anything but whole seconds within the hour: keep what is known.
+                val seconds = msg.opt("anyone_in") as? Int ?: return
+                if (seconds in 0..3600) onLimits(seconds, openedAt)
+            }
             "event" -> {
                 // Unknown types and versions are ignored, so old apps survive new events.
                 val event = msg.optJSONObject("event") ?: return

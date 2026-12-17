@@ -34,7 +34,10 @@ Android 8 and newer.
   (and coming back to the app) looks the account up and takes a fresh ID
   token, which then carries `email_verified`.
 - **«Сердечки»**: «Кому-нибудь» (once an hour) and the close people in
-  circles three to a row, «＋», «Вся книга». A tap sends.
+  circles three to a row, «＋», «Вся книга». A tap sends. «Кому-нибудь» says
+  «улетело» only once the server took it, and its hour (`AnyoneWait.kt`,
+  shared with the widgets and quick settings) also follows the socket's
+  `limits`: one sent from another device dims the circle here at once.
 - **«Книга»**: «Рядом» in its order («Порядок»: drag by the handle), the
   others, search; a person's card; adding by a Love ID link.
 - **«Устройства»**: the account's devices and their cards. A device that

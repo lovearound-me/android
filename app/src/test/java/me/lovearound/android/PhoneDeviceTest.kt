@@ -44,16 +44,6 @@ class PhoneDeviceTest {
         assertNull(retryAfterOf(null, null))
     }
 
-    @Test fun anyoneRefusedWaitsExactlyWhatTheServerSays() {
-        // 25 minutes left: as if sent 35 minutes ago.
-        assertEquals(now.minusSeconds(35 * 60), AppModel.anyoneRefusedAt(now, 25 * 60))
-        // Unknown: a whole hour from now, as before.
-        assertEquals(now, AppModel.anyoneRefusedAt(now, null))
-        // Out of range: kept within the hour.
-        assertEquals(now, AppModel.anyoneRefusedAt(now, 9000))
-        assertEquals(now.minusSeconds(3600), AppModel.anyoneRefusedAt(now, -5))
-    }
-
     // B. The phone's own device
 
     @Test fun theRememberedDeviceIsTheAccountsOnly() {
