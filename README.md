@@ -97,7 +97,8 @@ in the lovearound folder).
 made-up account with a made-up board and toy, to walk the «Устройства»
 screens without hardware. It is in debug builds and in release builds made
 with `SAMPLE=1`, which the `release` workflow sets unless its `sample`
-input is switched off: off for a build meant for everyone.
+input is switched off: off for a build meant for everyone. The evening
+build always has it.
 
 `shared/` holds what both apps compile in: the texts
 (`shared/src/main/assets/i18n`, keyed by the Russian, new ones added with
@@ -117,6 +118,41 @@ key and every Play app-signing key (Play Console → App integrity → App
 signing). A copy installed from Play is signed by Play's key, not the
 upload key, so a new or rotated app-signing key goes into Firebase the same
 day, or Google sign-in fails for everyone on Play.
+
+## Release
+
+The `release` workflow builds both bundles and keeps them with its run for
+30 days. The build number is 1000 + the run's number, so all of it stays in
+that one file: in a new one the numbers would start again.
+
+**Every evening** (23:07 in Lisbon) it looks for changes in the apps since the
+build that internal testing in Google Play holds. README files, docs, tests, scripts
+and CI don't count. If there are any, the phone's and the watch's bundles go to
+internal testing in one edit (`scripts/play.py`): both or neither. The same by
+hand, changes or not:
+
+    gh workflow run release -R lovearound-me/android --ref main -f play=true
+
+Without `play` it only builds. Closed testing and the release for everyone are
+done in Play Console; the script can't write to them.
+
+- What went last is the name of the release in Google Play, "<number>
+  <commit>". Nothing else remembers it, so a failed evening is made up for by
+  the next one. Don't rename these releases.
+- «What's new» is the first lines of the commits that touched the apps, if
+  the listing in Google Play has English.
+- A red run says why on its page. While Google reviews other changes of the app,
+  nothing is sent, so that the review isn't taken back; the next evening tries
+  again. A release left unfinished by hand in internal testing stops it
+  too.
+- There is no Google key here: Google trusts this workflow on `main`
+  (`deploy/play.tf` in the server's repo, and "Android's evening version" in
+  its README for the setup in Play Console). Renaming the repo, the branch or
+  `release.yml` needs a change there.
+- GitHub switches the schedule off after 60 days without activity in the repo; the
+  Actions page has the button to bring it back.
+
+    python3 -m unittest discover -s scripts -p 'test_*.py'   # the script, against a made-up Google Play
 
 ## License
 
