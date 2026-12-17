@@ -63,6 +63,8 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import java.time.Instant
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -242,12 +244,16 @@ private fun Circles(model: AppModel) {
     }
 }
 
-/** «Кому-нибудь на свете»: a star among the people; dimmed, with the minutes left, while it waits. */
+/** «Кому-нибудь на свете»: a star among the people; dimmed, with the minutes left, while it waits. A test brings its own `clock`. */
 @Composable
-fun AnyoneCircle(model: AppModel, size: androidx.compose.ui.unit.Dp = 76.dp) {
-    var now by remember { mutableStateOf(Instant.now()) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); now = Instant.now() } }
-    val wait = model.anyoneWait(if (model.anyoneSentAt != null) Instant.now() else now)
+fun AnyoneCircle(model: AppModel, size: androidx.compose.ui.unit.Dp = 76.dp, clock: () -> Instant = Instant::now) {
+    val sentAt = model.anyoneSentAt
+    // Looked at anew on a send (an older `now` would say «через 61 мин»), every
+    // half a minute, and on coming back: behind, the timer may have slept.
+    var now by remember(sentAt) { mutableStateOf(clock()) }
+    LaunchedEffect(sentAt) { while (true) { delay(30_000); now = clock() } }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { now = clock() }
+    val wait = model.anyoneWait(now)
     val sent = model.justSent == AppModel.ANYONE_ID
     val star = C.star
     val fill by animateColorAsState(if (sent) star else star.copy(alpha = 0.18f), label = "fill")
