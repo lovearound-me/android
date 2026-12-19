@@ -202,6 +202,12 @@ class AppModel(
             // A book changed: its toy's list follows (sent only if it differs).
             writeContactsToToys()
         }
+    private val hiddenLost = HiddenLost(prefs)
+    /** Out of touch, and not put away by hand: what «Нет связи с …» on the home screen says. */
+    val lostToShow: List<Device> get() = hiddenLost.shown(lostDevices(devices))
+    /** The cross or a swipe on that banner: every device it named. */
+    fun hideLost(lost: List<Device>) = hiddenLost.hide(lost)
+
     var devicesLoaded by mutableStateOf(false); private set
     var devicesProblem by mutableStateOf<String?>(null); private set
     /** This phone's own device in the list (PhoneDevice.kt), once it is made. */
@@ -982,6 +988,7 @@ class AppModel(
             val list = api.devices()
             devicesLoaded = true
             devices = list
+            hiddenLost.loaded(list)
             if (own != null && own == ownDeviceId) {
                 val mine = list.firstOrNull { it.id == own }
                 when {
@@ -1339,6 +1346,7 @@ class AppModel(
         // Not carried over to whoever signs in here next.
         lastSent = emptyMap()
         applyPaused(null)
+        hiddenLost.clear()
         anyoneSend?.cancel()
         sendingAnyone = false
         anyoneWait.clear()

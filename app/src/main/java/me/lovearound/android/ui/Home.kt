@@ -48,6 +48,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -75,7 +76,6 @@ import me.lovearound.android.AppModel
 import me.lovearound.android.Hints
 import me.lovearound.android.agoText
 import me.lovearound.android.blockedTelegram
-import me.lovearound.android.lostDevices
 import me.lovearound.android.throughPhone
 import me.lovearound.android.Palette
 import me.lovearound.android.tr
@@ -191,14 +191,17 @@ private fun Banners(model: AppModel, askNotifications: () -> Unit) {
                     Icons.Filled.BluetoothDisabled, tr("Включить")) { open(Hints.bluetoothSettings()) }
             }
         }
-        val lost = lostDevices(model.devices)
-        if (lost.size == 1) {
-            val seen = Instant.parse(lost[0].lastSeenAt)
-            Banner(tr("Нет связи с «{name}»: последний раз {ago}.", "name" to lost[0].name, "ago" to agoText(seen)),
-                Icons.Filled.WifiOff, tr("Открыть")) { model.openDevice(lost[0].id) }
-        } else if (lost.size > 1) {
-            Banner(tr("Нет связи с устройствами: {names}.", "names" to lost.joinToString(", ") { it.name }),
-                Icons.Filled.WifiOff, tr("Открыть")) { model.tab = AppModel.Tab.Toys }
+        val lost = model.lostToShow
+        // Keyed by who is in it: the next one doesn't start where this one was swiped to.
+        if (lost.isNotEmpty()) key(lost.map { it.id to it.lastSeenAt }) {
+            val text = if (lost.size == 1) {
+                tr("Нет связи с «{name}»: последний раз {ago}.", "name" to lost[0].name, "ago" to agoText(Instant.parse(lost[0].lastSeenAt)))
+            } else {
+                tr("Нет связи с устройствами: {names}.", "names" to lost.joinToString(", ") { it.name })
+            }
+            HidableBanner(text, Icons.Filled.WifiOff, tr("Открыть"), onHide = { model.hideLost(lost) }) {
+                if (lost.size == 1) model.openDevice(lost[0].id) else model.tab = AppModel.Tab.Toys
+            }
         }
         blockedTelegram(model.devices)?.let { telegram ->
             Banner(tr("Telegram не получает сердечки: бот заблокирован."), Icons.Filled.HeartBroken, tr("Открыть")) { model.openDevice(telegram.id) }

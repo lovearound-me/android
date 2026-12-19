@@ -32,16 +32,19 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.SwipeToDismissBox
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -163,6 +166,33 @@ fun Banner(text: String, icon: ImageVector, action: String? = null, onAction: ()
             Spacer(Modifier.width(8.dp))
             Text(action, color = C.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(4.dp))
+        }
+    }
+}
+
+/**
+ * A banner that can be put away, with its cross or a swipe to either side.
+ * The action is under the text: next to the cross it would leave the text
+ * half the width.
+ */
+@Composable
+fun HidableBanner(text: String, icon: ImageVector, action: String, onHide: () -> Unit, onAction: () -> Unit) {
+    SwipeToDismissBox(rememberSwipeToDismissBoxState(), backgroundContent = {}, onDismiss = { onHide() }) {
+        Row(Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(C.well)
+            .padding(start = 14.dp)) {
+            Icon(icon, null, tint = C.muted, modifier = Modifier.padding(top = 17.dp).size(18.dp))
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f).padding(top = 14.dp, bottom = 4.dp)) {
+                Text(text, color = C.ink, fontSize = 14.sp)
+                Text(action, color = C.link, fontSize = 14.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onAction).padding(end = 14.dp, top = 8.dp, bottom = 10.dp))
+            }
+            IconButton(onHide, Modifier.padding(top = 2.dp).size(48.dp)) {
+                Icon(Icons.Filled.Close, tr("Скрыть подсказку"), tint = C.muted, modifier = Modifier.size(18.dp))
+            }
         }
     }
 }
