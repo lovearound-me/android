@@ -287,6 +287,7 @@ class DemoBoardLink : BoardLink {
                 },
                 buildJsonObject {
                     put("id", "btn"); put("kind", "button")
+                    put("targets", texts("favorites"))
                     put("settings", texts("press", "long_press", "double_press", "confirm"))
                 },
             )))

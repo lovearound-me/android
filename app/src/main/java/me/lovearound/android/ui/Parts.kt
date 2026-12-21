@@ -74,6 +74,7 @@ import me.lovearound.android.asInt
 import me.lovearound.android.asText
 import me.lovearound.android.at
 import me.lovearound.android.isApplied
+import me.lovearound.android.cyclesFavorites
 import me.lovearound.android.known
 import me.lovearound.android.people
 import me.lovearound.android.preview
@@ -327,8 +328,7 @@ private fun ScreenPage(its: PartSetter) {
 }
 
 /**
- * «Кнопка»: what a short, a long and a double press send. A target is a
- * signal's `to`, so the firmware pastes it as it is.
+ * Each gesture can send directly, let the board cycle through favorites, or do nothing.
  */
 @Composable
 private fun ButtonPage(its: PartSetter) {
@@ -359,6 +359,12 @@ private fun ButtonPage(its: PartSetter) {
                 }
             }
             RowDivider()
+            if (its.part.cyclesFavorites) {
+                CheckRow(tr("Перебирать избранных"), target == ButtonTarget.Favorites,
+                    { its.put(gesture, ButtonTarget.Favorites.json) }, enabled = sends,
+                    hint = tr("Каждое нажатие выбирает следующего человека. Плата мигает его цветом. Пауза 3 секунды — и сердечко улетит."))
+                RowDivider()
+            }
             CheckRow(tr("Ничего"), target == ButtonTarget.Nothing, { its.put(gesture, JsonNull) }, enabled = sends)
         }
     }
@@ -384,15 +390,22 @@ private fun ColumnScope.Rows(build: RowsScope.() -> Unit) {
 
 /** A row that is picked or not: a check at its end. */
 @Composable
-fun CheckRow(title: String, picked: Boolean, onClick: () -> Unit, enabled: Boolean = true, leading: @Composable () -> Unit = {}) {
+fun CheckRow(title: String, picked: Boolean, onClick: () -> Unit, enabled: Boolean = true, hint: String? = null, leading: @Composable () -> Unit = {}) {
     Row(Modifier
         .fillMaxWidth()
         .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
         .semantics { selected = picked }
         .padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
         leading()
-        Text(title, color = if (enabled) C.ink else C.faint, fontSize = 16.sp, modifier = Modifier.weight(1f))
-        if (picked) Icon(Icons.Filled.Check, null, tint = C.link, modifier = Modifier.size(20.dp))
+        Column(Modifier.weight(1f)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(title, color = if (enabled) C.ink else C.faint, fontSize = 16.sp, modifier = Modifier.weight(1f))
+                if (picked) Icon(Icons.Filled.Check, null, tint = C.link, modifier = Modifier.size(20.dp))
+            }
+            if (picked && hint != null) {
+                Text(hint, color = C.muted, fontSize = 13.sp, lineHeight = 18.sp, modifier = Modifier.padding(top = 6.dp))
+            }
+        }
     }
 }
 

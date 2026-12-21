@@ -3,6 +3,7 @@ package me.lovearound.android
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -14,6 +15,47 @@ import java.time.Instant
 /** Device protocol v1: what a device says of itself, its values, a toy's messages. Texts are the Russian keys here. */
 class DevicePartsTest {
     private fun device(text: String): Device = json.decodeFromString(text)
+
+    @Test fun onlyDirectPressesSend() {
+        val board = device("""{"id":"d","name":"Board","capabilities":["send"],
+            "values":{"btn":{"press":{"favorites":true},"long_press":{"contact":"c1"}}}}""")
+        val sent = mutableListOf<String>()
+        board.toyPressed("btn", "press") { sent += it.toString() }
+        assertTrue(sent.isEmpty())
+        board.toyPressed("btn", "long_press") { sent += it.toString() }
+        assertEquals(listOf("""{"contact":"c1"}"""), sent)
+    }
+
+    @Test fun contactsFitAndRetryAfterRefusal() {
+        val people = (0..44).map { Contact(it.toString(), "💚".repeat(24), close = it >= 43) }
+        var calls = 0
+        val cache = mutableMapOf<String, String>()
+        repeat(3) { writeToyContacts("d", people, cache) { ++calls > 1 } }
+        assertEquals(2, calls)
+        val text = cache.getValue("d")
+        val size = text.toByteArray().size
+        assertTrue(size <= 4096)
+        val rows = json.parseToJsonElement(text).jsonObject.getValue("contacts").jsonArray
+        assertEquals(listOf("43", "44", "0", "1"), rows.take(4).map { it.at("id").asText })
+        assertTrue(rows.size < 40)
+        assertEquals(people.first().label, rows.last().at("label").asText)
+        assertTrue(size + rows.last().toString().toByteArray().size + 1 > 4096)
+    }
+
+    @Test fun cyclingNeedsContactsButOnlyTheBoardChoosesWhoGetsTheSignal() {
+        val about = DeviceAbout.from(json.parseToJsonElement("""{"parts":[
+            {"kind":"button","targets":["future","favorites"]},{"kind":"screen"},
+            {"kind":"button"},{"kind":"light","targets":["favorites"]}]}"""))
+        assertEquals(about, DeviceAbout.from(about.toJson()))
+        assertEquals(listOf(true, true, false, false), about.parts.map { it.needsContacts })
+        val value = json.parseToJsonElement("""{"favorites":true}""")
+        assertEquals(ButtonTarget.Favorites, ButtonTarget.of(value))
+        assertEquals(value, ButtonTarget.Favorites.json)
+        assertNull(ButtonTarget.Favorites.pressSignal)
+        assertNull(ButtonTarget.Nothing.pressSignal)
+        assertEquals(ButtonTarget.Anyone.json, ButtonTarget.Anyone.pressSignal)
+        assertEquals(ButtonTarget.Person("7").json, ButtonTarget.Person("7").pressSignal)
+    }
 
     @Test fun aboutIsReadLeniently() {
         val d = device("""{"id":"d","name":"Ring","capabilities":["receive"],"setup":"bluetooth","link":"server","online":true,

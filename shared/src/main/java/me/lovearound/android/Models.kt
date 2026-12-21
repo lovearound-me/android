@@ -162,6 +162,7 @@ data class DevicePart(
     val effects: List<String>? = null,
     val melodies: List<String>? = null,
     val leds: Int? = null,
+    val targets: List<String>? = null,
 ) {
     fun has(setting: String): Boolean = setting in settings
 }
@@ -194,6 +195,7 @@ data class DeviceAbout(
                 put("settings", JsonArray(part.settings.map { s -> JsonPrimitive(s) }))
                 part.effects?.let { put("effects", JsonArray(it.map { e -> JsonPrimitive(e) })) }
                 part.melodies?.let { put("melodies", JsonArray(it.map { m -> JsonPrimitive(m) })) }
+                part.targets?.let { put("targets", JsonArray(it.map { t -> JsonPrimitive(t) })) }
                 part.leds?.let { put("leds", it) }
             }
         }))
@@ -206,7 +208,7 @@ data class DeviceAbout(
             val parts = (fields["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
                 val kind = part.at("kind").asText ?: return@mapNotNull null
                 DevicePart(part.at("id").asText ?: kind, kind, part.at("settings").texts() ?: emptyList(),
-                    part.at("effects").texts(), part.at("melodies").texts(), part.at("leds").asInt)
+                    part.at("effects").texts(), part.at("melodies").texts(), part.at("leds").asInt, part.at("targets").texts())
             }
             return DeviceAbout(fields["proto"].asInt ?: 1, fields["model"].asText, fields["firmware"].asText,
                 fields["wants"].texts(), fields["links"].texts(), parts)

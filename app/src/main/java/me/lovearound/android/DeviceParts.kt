@@ -40,6 +40,8 @@ enum class PartKind(val raw: String) {
     }
 }
 
+val DevicePart.cyclesFavorites: Boolean get() = known == PartKind.Button && targets?.contains("favorites") == true
+val DevicePart.needsContacts: Boolean get() = known == PartKind.Screen || cyclesFavorites
 val DevicePart.known: PartKind? get() = PartKind.of(kind)
 
 /** The parts the card can draw: a kind of the catalog, its id not seen before. */
@@ -194,6 +196,10 @@ object Catalog {
                 for ((gesture, prefix) in listOf("press" to "", "long_press" to tr("долго: "), "double_press" to tr("дважды: "))) {
                     if (!part.has(gesture)) continue
                     when (val target = ButtonTarget.of(value(gesture))) {
+                        ButtonTarget.Favorites -> {
+                            val label = tr("Перебирать избранных")
+                            bits += prefix + if (Strings.lang == "de") label else lower(label)
+                        }
                         ButtonTarget.Anyone -> bits += prefix + tr("кому-нибудь")
                         is ButtonTarget.Person -> bits += prefix + (contacts.firstOrNull { it.id == target.id }?.label ?: tr("человеку"))
                         ButtonTarget.Nothing -> if (gesture == "press") bits += tr("ничего")
@@ -205,21 +211,32 @@ object Catalog {
     }
 }
 
-/** What a press of a button does: a signal's `to`, or nothing. */
+/** A direct recipient, a choice made by the board, or nothing. */
 sealed class ButtonTarget {
     data object Nothing : ButtonTarget()
     data object Anyone : ButtonTarget()
+    data object Favorites : ButtonTarget()
+
+    // The board chooses a favorite and sends a separate signal after the pause.
+    val pressSignal: JsonElement?
+        get() = when (this) {
+            Favorites, Nothing -> null
+            Anyone, is Person -> json
+        }
+
     data class Person(val id: String) : ButtonTarget()
 
     val json: JsonElement
         get() = when (this) {
             Nothing -> JsonNull
+            Favorites -> buildJsonObject { put("favorites", true) }
             Anyone -> buildJsonObject { put("anyone", true) }
             is Person -> buildJsonObject { put("contact", id) }
         }
 
     companion object {
         fun of(value: JsonElement?): ButtonTarget {
+            if (value.at("favorites").asBool == true) return Favorites
             value.at("contact").asText?.let { return Person(it) }
             return if (value.at("anyone").asBool == true) Anyone else Nothing
         }

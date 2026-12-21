@@ -244,28 +244,39 @@ fun AppModel.writeSettings(device: Device) {
 }
 
 /**
- * A toy that sends and has a screen to pick on gets the people its book
+ * A sending toy with a screen or a cycling button gets the people its book
  * shows, as the server would give them to a board: only when the list
  * changed. 40 at most, short labels: a message is 4 KB.
  */
 fun AppModel.writeContacts(device: Device) {
     if (!device.throughPhone || !device.sends || device.id !in toys.near) return
-    if (device.about?.parts?.none { it.known == PartKind.Screen } != false) return
-    val message = buildJsonObject {
+    if (device.about?.parts?.none { it.needsContacts } != false) return
+    writeToyContacts(device.id, device.people(contacts), toyContacts) { toys.send(it, device.id) }
+}
+
+internal fun writeToyContacts(id: String, people: List<Contact>, cache: MutableMap<String, String>, send: (JsonObject) -> Boolean) {
+    val rows = mutableListOf<JsonObject>()
+    fun message() = buildJsonObject {
         put("type", "contacts")
-        put("contacts", JsonArray(device.people(contacts).take(40).map { person ->
-            buildJsonObject {
-                put("id", person.id)
-                put("label", person.label.take(24))
-                put("close", person.isClose)
-                put("rgb", Catalog.hex(Palette.index(person.color)))
-            }
-        }))
+        put("contacts", JsonArray(rows))
     }
+    var bytes = message().toString().toByteArray().size
+    // Stable ordering keeps the owner's order within both groups.
+    for (person in people.sortedByDescending { it.isClose }.take(40)) {
+        val row = buildJsonObject {
+            put("id", person.id)
+            val end = person.label.offsetByCodePoints(0, minOf(24, person.label.codePointCount(0, person.label.length)))
+            put("label", person.label.substring(0, end))
+            put("close", person.isClose)
+            put("rgb", Catalog.hex(Palette.index(person.color)))
+        }
+        bytes += row.toString().toByteArray().size + if (rows.isEmpty()) 0 else 1 // comma
+        if (bytes > ToyFrames.MAX_MESSAGE) break
+        rows += row
+    }
+    val message = message()
     val text = message.toString()
-    if (toyContacts[device.id] == text) return
-    toyContacts[device.id] = text
-    toys.send(message, device.id)
+    if (cache[id] != text && send(message)) cache[id] = text
 }
 
 /** The book or the people changed: the toys near get the new list. */
@@ -359,8 +370,7 @@ private fun AppModel.toyBattery(id: String, level: Int) {
 }
 
 /**
- * A heart picked on a toy's screen: sent as the toy, and the server's
- * answer goes back so its screen can say what happened.
+ * Forward the toy’s signal and return the status to the board.
  */
 private fun AppModel.toySignal(id: String, to: JsonElement) {
     if (demo != null || !signedIn) return
@@ -386,8 +396,10 @@ private fun AppModel.toySignal(id: String, to: JsonElement) {
 private fun AppModel.toyPressed(id: String, part: String, gesture: String) {
     if (demo != null || !signedIn) return
     val device = devices.firstOrNull { it.id == id } ?: return
-    if (!device.sends) return
-    val target = ButtonTarget.of(device.values?.get(part)?.get(gesture))
-    if (target == ButtonTarget.Nothing) return
-    scope.launch { runCatching { api.signal(target.json) } }
+    device.toyPressed(part, gesture) { to -> scope.launch { runCatching { api.signal(to) } } }
+}
+
+internal fun Device.toyPressed(part: String, gesture: String, send: (JsonElement) -> Unit) {
+    if (!sends) return
+    ButtonTarget.of(values?.get(part)?.get(gesture)).pressSignal?.let(send)
 }
