@@ -224,9 +224,10 @@ fun RowDivider() = HorizontalDivider(color = C.ink.copy(alpha = 0.08f), modifier
 
 /** A row in a group: tappable, with whatever goes in it. */
 @Composable
-fun GroupRow(onClick: (() -> Unit)? = null, enabled: Boolean = true, padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+fun GroupRow(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, enabled: Boolean = true,
+             padding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
              content: @Composable RowScope.() -> Unit) {
-    Row(Modifier
+    Row(modifier
         .fillMaxWidth()
         .heightIn(min = 52.dp)
         .then(if (onClick != null) Modifier.clickable(enabled = enabled, onClick = onClick) else Modifier)
