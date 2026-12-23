@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -138,7 +139,8 @@ private class PartSetter(val model: AppModel, val device: Device, val part: Devi
     fun putNight(field: String, value: JsonElement) {
         val now = model.devices.firstOrNull { it.id == device.id }?.value(part, "idle") as? JsonObject ?: return
         if (now.at("brightness").asInt == null || now[field] == value) return
-        put("idle", JsonObject(mapOf("color" to JsonPrimitive(Catalog.PINK)) + now + (field to value)))
+        val color = now["color"]?.asText ?: Catalog.PINK  // none, or null: what the row shows
+        put("idle", JsonObject(now + ("color" to JsonPrimitive(color)) + (field to value)))
     }
 
     fun bool(setting: String) = value(setting).asBool ?: false
@@ -476,18 +478,20 @@ fun Chips(options: List<String>, picked: String, name: (String) -> String, pick:
     }
 }
 
-/** A slider with its name and, for brightness and the like, the percent. */
+/** A slider with its name and, for brightness and the like, the percent. Under a name too long for one line with it. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun LevelRow(title: String, value: Int, range: IntRange, percent: Boolean = false, set: (Int) -> Unit) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(title, color = C.ink, fontSize = 16.sp)
-        Spacer(Modifier.width(12.dp))
-        Slider(value.coerceIn(range).toFloat(), { set(Math.round(it).coerceIn(range)) },
-            valueRange = range.first.toFloat()..range.last.toFloat(),
-            colors = SliderDefaults.colors(thumbColor = C.link, activeTrackColor = C.link, inactiveTrackColor = C.well),
-            modifier = Modifier.weight(1f).semantics { contentDescription = title })
-        if (percent) {
-            Text("$value%", color = C.muted, fontSize = 15.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(title, color = C.ink, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
+        Row(Modifier.weight(1f).widthIn(min = 150.dp), verticalAlignment = Alignment.CenterVertically) {
+            Slider(value.coerceIn(range).toFloat(), { set(Math.round(it).coerceIn(range)) },
+                valueRange = range.first.toFloat()..range.last.toFloat(),
+                colors = SliderDefaults.colors(thumbColor = C.link, activeTrackColor = C.link, inactiveTrackColor = C.well),
+                modifier = Modifier.weight(1f).semantics { contentDescription = title })
+            if (percent) {
+                Text("$value%", color = C.muted, fontSize = 15.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
+            }
         }
     }
 }

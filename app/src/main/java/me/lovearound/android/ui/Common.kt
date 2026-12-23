@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -284,7 +285,7 @@ fun ColorSwatches(selection: Int, onSelect: (Int) -> Unit, enabled: Boolean = tr
                         .size(40.dp)
                         .clip(CircleShape)
                         .background(entry.color)
-                        .clickable(enabled = enabled, role = Role.RadioButton) { onSelect(index) }
+                        .selectable(selection == index, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
                         .semantics { contentDescription = entry.name },
                         contentAlignment = Alignment.Center) {
                         if (selection == index) {

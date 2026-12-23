@@ -16,6 +16,8 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescriptionExactly
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -26,6 +28,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -135,6 +138,9 @@ class NightLightColorTest {
         assertOpen(true)
         row.assertContentDescriptionEquals("Шалфей")
         assertEquals(listOf(false, true), (0..1).map { swatches("Шалфей")[it].marked() })
+        // A screen reader hears which one it is.
+        swatches("Шалфей")[0].assertIsNotSelected()
+        swatches("Шалфей")[1].assertIsSelected()
     }
 
     @Test fun brightnessAndTheHeartsColorLeaveItsColorAlone() {
@@ -144,6 +150,17 @@ class NightLightColorTest {
         swatches("Голубой")[0].performScrollTo().performClick()
         assertEquals("#4E9BD8", value("color").asText)
         assertEquals(idle("#E5A93B", 70), value("idle"))
+    }
+
+    /** Kept so by an old server: shown as pink, and sent so. */
+    @Test fun aNullColorIsSentAsThePinkItShows() {
+        open()
+        val old = buildJsonObject { put("color", JsonNull); put("brightness", 20) }
+        compose.runOnIdle { model.devices = listOf(Demo.ring().with("ring", "idle", old)) }
+        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Яркость ночника").performScrollTo()
+            .performSemanticsAction(SemanticsActions.SetProgress) { it(70f) }
+        assertEquals(idle(Catalog.PINK, 70), value("idle"))
     }
 
     /** Runs what the page offers now one after another, with no frame between: it isn't drawn anew. */
@@ -216,6 +233,8 @@ class NightLightColorTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi") fun longWordsOnASmallScreen() {
         open(lang = "de")
+        val slider = compose.onNodeWithContentDescription(tr("Яркость ночника")).performScrollTo().fetchSemanticsNode()
+        assertTrue(slider.boundsInRoot.width >= 100 * slider.layoutInfo.density.density)
         row.performScrollTo().performClick()
         shot("de/light-night-small")
     }
