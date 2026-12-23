@@ -985,7 +985,7 @@ class AppModel(
         val writes = phoneWrites
         val mark = unsaved.mark()
         try {
-            val list = api.devices().map { got -> unsaved.settled(got, devices.firstOrNull { it.id == got.id }, mark) }
+            val list = unsaved.upToDate { api.devices() }?.map(unsaved::settled) ?: return
             devicesLoaded = true
             devices = list
             hiddenLost.loaded(list)
@@ -998,15 +998,15 @@ class AppModel(
                 }
             }
             // Set from another phone or the site: a toy near hears of it now, not at its next link.
-            // One with changes on their way hears of them once they are saved.
             for (device in list) {
-                if (device.throughPhone && device.id in toys.near && !device.isApplied && !unsaved.has(device.id)) writeSettings(device)
+                if (device.throughPhone && device.id in toys.near && !device.isApplied) writeSettings(device)
             }
             devicesProblem = null
         } catch (e: AuthError) {
+            if (unsaved.isOver(mark)) return
             if (e.endsSession) signOut() else devicesProblem = tr("Не получилось загрузить устройства")
         } catch (e: Exception) {
-            devicesProblem = tr("Не получилось загрузить устройства")
+            if (!unsaved.isOver(mark)) devicesProblem = tr("Не получилось загрузить устройства")
         }
     }
 
@@ -1029,6 +1029,8 @@ class AppModel(
             }
         }
         forgetDevice(device)
+        valueWaits.remove(device.id)?.cancel()
+        unsaved.forget(device.id)
         devices = devices.filter { it.id != device.id }
         toysPath = toysPath.filter { !it.startsWith(device.id) }
     }
@@ -1041,7 +1043,14 @@ class AppModel(
         if (id == ownDeviceId) phoneWrites++
         val mark = unsaved.mark()
         return try {
-            val updated = unsaved.settled(api.updateDevice(id, change.body()), devices.firstOrNull { it.id == id }, mark)
+            val answer = api.updateDevice(id, change.body())
+            if (unsaved.isOver(mark)) return false
+            if (unsaved.isStale(id, mark)) {
+                // Its settings may be from before a save that came meanwhile, or the device is gone: the list knows.
+                scope.launch { loadDevices() }
+                return true
+            }
+            val updated = unsaved.settled(answer)
             devices = devices.map { if (it.id == id) updated else it }
             // This phone's own card: its switches here follow.
             if (id == ownDeviceId) mirror(updated)
@@ -1049,9 +1058,10 @@ class AppModel(
             if (updated.throughPhone) writeSettings(updated)
             true
         } catch (e: AuthError) {
-            if (e.endsSession) signOut()
+            if (e.endsSession && !unsaved.isOver(mark)) signOut()
             false
         } catch (e: Exception) {
+            if (unsaved.isOver(mark)) return false
             // Its settings are not this change's: they stay as they are now.
             devices = devices.map { if (it.id == id) before.valuesOf(it) else it }
             show(saveError(e), failed = true)

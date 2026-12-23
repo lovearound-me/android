@@ -52,15 +52,20 @@ suspend fun AppModel.flushValues(id: String) {
         return
     }
     val sending = unsaved.take(id) ?: return
+    val mark = unsaved.mark()
     try {
         val answer = api.setDeviceValues(id, sending)
+        // Signed out or removed meanwhile: the answer is about nothing here.
+        if (unsaved.isOver(mark) || devices.none { it.id == id }) return
         unsaved.saved(id)
         // What changed meanwhile stays on top of the server's answer.
-        val updated = unsaved.settled(answer, null, unsaved.mark())
+        val updated = unsaved.settled(answer)
         replace(updated)
         if (updated.throughPhone) writeSettings(updated)
     } catch (e: Exception) {
-        if (e is AuthError && e.endsSession) {
+        if (unsaved.isOver(mark) || devices.none { it.id == id }) {
+            // Nothing to say or to send again.
+        } else if (e is AuthError && e.endsSession) {
             signOut()
         } else if (e is ApiError && e.status == 429) {
             // Too many in a minute: the same values, with anything newer, a little later.
@@ -73,7 +78,7 @@ suspend fun AppModel.flushValues(id: String) {
         }
     } finally {
         // Whatever ended it, the next change can be sent.
-        unsaved.refused(id)
+        if (!unsaved.isOver(mark)) unsaved.refused(id)
     }
 }
 
@@ -187,6 +192,7 @@ suspend fun AppModel.waitOnline(id: String, timeout: Long = 75_000): Boolean {
 /** A setup that didn't finish leaves nothing in the account. */
 suspend fun AppModel.dropUnfinished(id: String) {
     if (demo == null) runCatching { api.deleteDevice(id) }
+    unsaved.forget(id)
     devices = devices.filter { it.id != id }
     rememberWifi(id, null)
 }
@@ -237,7 +243,8 @@ fun AppModel.listenToToys() {
 /** The values the server keeps, written to the toy when it is near. */
 fun AppModel.writeSettings(device: Device) {
     if (!device.throughPhone || device.rev == null) return
-    toys.send(device.settingsMessage(), device.id)
+    // Values the server doesn't have yet are not this `rev`: they go to the toy once saved.
+    if (!unsaved.has(device.id)) toys.send(device.settingsMessage(), device.id)
     writeContacts(device)
 }
 
