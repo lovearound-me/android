@@ -208,29 +208,23 @@ fun AppliedLine(model: AppModel, device: Device, light: Boolean = false) {
 }
 
 /**
- * «Свет»: on, a color of the twelve or a different one each time, the
- * device's own effects, brightness, a night light. How fast an effect goes
- * and how long it lasts is the device's own business.
+ * «Свет»: two sections, each a switch with its settings under it while it is
+ * on. A heart: the device's own effects, a color, brightness; a night light:
+ * a color, brightness. How fast an effect goes and how long it lasts is the
+ * device's own business.
  */
 @Composable
 private fun LightPage(its: PartSetter) {
-    Group { SwitchRow(tr("Светиться на сердечко"), its.bool("on"), { its.put("on", it) }, tint = C.link) }
-    val effects = its.part.effects?.takeIf { its.has("effect") && it.isNotEmpty() }
-    // A rainbow has its own colors: none to pick.
-    val color = its.has("color") && (effects == null || Catalog.usesColor(its.text("effect")))
-    if (effects != null || color || its.has("brightness") || its.has("auto_brightness")) {
-        Group(header = tr("Как")) {
-            Rows {
+    val on = its.bool("on")
+    Group {
+        Rows {
+            row { SwitchRow(tr("Светиться на сердечко"), on, { its.put("on", it) }, tint = C.link) }
+            if (on) {
+                val effects = its.part.effects?.takeIf { its.has("effect") && it.isNotEmpty() }
                 if (effects != null) row { Chips(effects, its.text("effect"), Catalog::effect) { its.put("effect", it) } }
-                if (color) {
-                    row { ColorSwatches(Catalog.index(its.text("color")) ?: -1, { its.put("color", Catalog.hex(it)) }) }
-                    row {
-                        CheckRow(tr("Случайный цвет"), its.text("color") == "random", { its.put("color", "random") }) {
-                            Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.sweepGradient(
-                                listOf(0xFFF07A62, 0xFFE5A93B, 0xFF6FAE7C, 0xFF3FB3A8, 0xFF4E9BD8, 0xFF9B83DD, 0xFFE86A9A, 0xFFF07A62).map { Color(it) })))
-                            Spacer(Modifier.width(10.dp))
-                        }
-                    }
+                // A rainbow has its own colors: none to pick.
+                if (its.has("color") && (effects == null || Catalog.usesColor(its.text("effect")))) {
+                    row { ColorRow(tr("Цвет"), its.text("color"), random = true) { its.put("color", it) } }
                 }
                 if (its.has("brightness")) row { LevelRow(tr("Яркость"), its.int("brightness"), 1..100, percent = true) { its.put("brightness", it) } }
                 if (its.has("auto_brightness")) row {
@@ -243,45 +237,60 @@ private fun LightPage(its: PartSetter) {
         val idle = its.value("idle")
         val level = idle.at("brightness").asInt
         Group {
-            SwitchRow(tr("Ночник между сердечками"), level != null, { on ->
-                val color = its.text("color").takeIf { Catalog.argb(it) != null } ?: Catalog.PINK
-                its.put("idle", if (on) buildJsonObject { put("color", color); put("brightness", 10) } else JsonPrimitive("off"))
-            }, tint = C.link)
-            if (level != null) {
-                val color = idle.at("color").asText ?: Catalog.PINK
-                RowDivider()
-                LevelRow(tr("Яркость ночника"), level, 1..100, percent = true) { its.putNight("brightness", JsonPrimitive(it)) }
-                RowDivider()
-                NightColorRow(color) { its.putNight("color", JsonPrimitive(it)) }
+            Rows {
+                row {
+                    SwitchRow(tr("Ночник между сердечками"), level != null, { night ->
+                        val color = its.text("color").takeIf { Catalog.argb(it) != null } ?: Catalog.PINK
+                        its.put("idle", if (night) buildJsonObject { put("color", color); put("brightness", 10) } else JsonPrimitive("off"))
+                    }, tint = C.link)
+                }
+                if (level != null) {
+                    row { ColorRow(tr("Цвет ночника"), idle.at("color").asText ?: Catalog.PINK) { its.putNight("color", JsonPrimitive(it)) } }
+                    row { LevelRow(tr("Яркость ночника"), level, 1..100, percent = true) { its.putNight("brightness", JsonPrimitive(it)) } }
+                }
             }
         }
     }
 }
 
-/** «Цвет ночника»: the color it has now; a tap opens the twelve under it, another closes them. */
+/**
+ * A color: the one it has now; a tap opens the twelve under it, another
+ * closes them. With `random`, also a different one for every heart.
+ */
 @Composable
-private fun NightColorRow(color: String, set: (String) -> Unit) {
+private fun ColorRow(title: String, color: String, random: Boolean = false, set: (String) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val index = Catalog.index(color)
+    val any = random && color == "random"
     GroupRow(Modifier.semantics {
         role = Role.Button
         // TalkBack says «expanded» or «collapsed» by which of the two is offered.
         if (open) collapse { open = false; true } else expand { open = true; true }
     }, onClick = { open = !open }) {
-        Text(tr("Цвет ночника"), color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Text(title, color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(Catalog.argb(color) ?: Palette.all[1].argb))
-            .semantics { if (index != null) contentDescription = Palette.all[index].name })
+        val name = if (any) tr("Случайный цвет") else index?.let { Palette.all[it].name }
+        val dot = Modifier.size(22.dp).clip(CircleShape).semantics { if (name != null) contentDescription = name }
+        Box(if (any) dot.background(anyColor) else dot.background(Color(Catalog.argb(color) ?: Palette.all[1].argb)))
         Spacer(Modifier.width(8.dp))
         Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = C.faint)
     }
     if (open) {
-        // The page's last row: they'd open below the screen's edge, as if the tap did nothing.
+        // They may open below the screen's edge, as if the tap did nothing.
         val view = remember { BringIntoViewRequester() }
         LaunchedEffect(view) { withFrameNanos {}; view.bringIntoView() }
-        Box(Modifier.bringIntoViewRequester(view)) { ColorSwatches(index ?: -1, { set(Catalog.hex(it)) }) }
+        Column(Modifier.bringIntoViewRequester(view)) {
+            ColorSwatches(index ?: -1, { set(Catalog.hex(it)) })
+            if (random) CheckRow(tr("Случайный цвет"), any, { set("random") }) {
+                Box(Modifier.size(22.dp).clip(CircleShape).background(anyColor))
+                Spacer(Modifier.width(10.dp))
+            }
+        }
     }
 }
+
+private val anyColor = Brush.sweepGradient(
+    listOf(0xFFF07A62, 0xFFE5A93B, 0xFF6FAE7C, 0xFF3FB3A8, 0xFF4E9BD8, 0xFF9B83DD, 0xFFE86A9A, 0xFFF07A62).map { Color(it) })
 
 @Composable
 private fun SoundPage(its: PartSetter) {

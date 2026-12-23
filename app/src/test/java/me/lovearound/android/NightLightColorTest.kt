@@ -45,7 +45,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.time.Duration
 
-/** «Цвет ночника» on the light's page: a row that opens the twelve colors under itself. */
+/** The light's page: a heart's light and a night light, each with a color row that opens the twelve under itself. */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
@@ -56,6 +56,7 @@ class NightLightColorTest {
     private lateinit var model: AppModel
 
     private val row get() = compose.onNodeWithText(tr("Цвет ночника"))
+    private val heartRow get() = compose.onNodeWithText(tr("Цвет"))
     private val night get() = compose.onNodeWithText(tr("Ночник между сердечками"))
     private val ring get() = model.devices.first { it.id == "d4" }
     private fun value(setting: String) = ring.value(ring.about!!.parts[0], setting)
@@ -74,7 +75,7 @@ class NightLightColorTest {
     }
 
     private fun assertOpen(open: Boolean) {
-        swatches("Медовый").assertCountEquals(if (open) 2 else 1)
+        swatches("Медовый").assertCountEquals(if (open) 1 else 0)
         // How Android tells «expanded» from «collapsed»: by which of the two can be done.
         row.assert(SemanticsMatcher.keyIsDefined(if (open) SemanticsActions.Collapse else SemanticsActions.Expand))
         row.assert(SemanticsMatcher.keyNotDefined(if (open) SemanticsActions.Expand else SemanticsActions.Collapse))
@@ -111,7 +112,7 @@ class NightLightColorTest {
         shot("ru/light-night-collapsed")
         row.performClick()
         assertOpen(true)
-        swatches("Грифельный")[1].assertIsDisplayed()
+        swatches("Грифельный")[0].assertIsDisplayed()
         shot("ru/light-night-expanded")
         row.performClick()
         assertOpen(false)
@@ -129,13 +130,13 @@ class NightLightColorTest {
 
     @Test fun aColorChangesOnlyTheNightLightsAndKeepsTheRowOpen() {
         open()
+        heartRow.performScrollTo().performClick()
         row.performScrollTo().performClick()
         swatches("Голубой")[1].performScrollTo().performClick()
         assertEquals(idle("#4E9BD8", 20), value("idle"))
         swatches("Шалфей")[1].performClick()
         assertEquals(idle("#6FAE7C", 20), value("idle"))
         assertEquals(Catalog.PINK, value("color").asText)
-        assertOpen(true)
         row.assertContentDescriptionEquals("Шалфей")
         assertEquals(listOf(false, true), (0..1).map { swatches("Шалфей")[it].marked() })
         // A screen reader hears which one it is.
@@ -147,6 +148,7 @@ class NightLightColorTest {
         open()
         compose.onNodeWithContentDescription("Яркость ночника").performScrollTo()
             .performSemanticsAction(SemanticsActions.SetProgress) { it(70f) }
+        heartRow.performScrollTo().performClick()
         swatches("Голубой")[0].performScrollTo().performClick()
         assertEquals("#4E9BD8", value("color").asText)
         assertEquals(idle("#E5A93B", 70), value("idle"))
@@ -180,21 +182,21 @@ class NightLightColorTest {
     @Test fun aColorRightAfterTheBrightnessKeepsIt() {
         open()
         row.performScrollTo().performClick()
-        atOnce(slide(70), tap(swatches("Голубой")[1]))
+        atOnce(slide(70), tap(swatches("Голубой")[0]))
         assertEquals(idle("#4E9BD8", 70), value("idle"))
     }
 
     @Test fun aBrightnessRightAfterTheColorKeepsIt() {
         open()
         row.performScrollTo().performClick()
-        atOnce(tap(swatches("Голубой")[1]), slide(70))
+        atOnce(tap(swatches("Голубой")[0]), slide(70))
         assertEquals(idle("#4E9BD8", 70), value("idle"))
     }
 
     @Test fun aLateColorDoesNotSwitchItOnAgain() {
         open()
         row.performScrollTo().performClick()
-        atOnce(tap(night), tap(swatches("Голубой")[1]))
+        atOnce(tap(night), tap(swatches("Голубой")[0]))
         assertEquals("off", value("idle").asText)
     }
 
@@ -210,7 +212,7 @@ class NightLightColorTest {
         row.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
         val pixels = row.performScrollTo().pixels()
         assertTrue((0 until pixels.width).any { pixels.getPixel(it, pixels.height / 2) == Color.GREEN })
-        assertEquals(emptyList<String>(), Palette.all.map { it.name }.filter { swatches(it)[1].marked() })
+        assertEquals(emptyList<String>(), Palette.all.map { it.name }.filter { swatches(it)[0].marked() })
     }
 
     @Test fun switchingOffHidesAndClosesIt() {
@@ -219,7 +221,7 @@ class NightLightColorTest {
         night.performScrollTo().performClick()
         assertEquals("off", value("idle").asText)
         row.assertDoesNotExist()
-        swatches("Медовый").assertCountEquals(1)
+        swatches("Медовый").assertCountEquals(0)
         night.performClick()
         assertEquals(idle(Catalog.PINK, 10), value("idle"))
         assertOpen(false)
@@ -250,13 +252,38 @@ class NightLightColorTest {
 
     @Test fun aRainbowHasNoColorToPickAndKeepsTheOnePicked() {
         open(null)
-        swatches("Розовый").assertCountEquals(1)
+        heartRow.assertExists()
         compose.onNodeWithText(tr("Радуга")).performClick()
-        swatches("Розовый").assertCountEquals(0)
-        compose.onNodeWithText(tr("Случайный цвет")).assertDoesNotExist()
+        heartRow.assertDoesNotExist()
         shot("ru/light-simple-rainbow")
         compose.onNodeWithText(tr("Сердцебиение")).performClick()
-        swatches("Розовый").assertCountEquals(1)
+        heartRow.assertExists()
+        assertEquals(Catalog.PINK, value("color").asText)
+    }
+
+    @Test fun aRandomColorIsTheHeartsOnly() {
+        open()
+        heartRow.performClick()
+        shot("ru/light-heart-expanded")
+        compose.onNodeWithText(tr("Случайный цвет")).performScrollTo().performClick()
+        assertEquals("random", value("color").asText)
+        heartRow.assertContentDescriptionEquals("Случайный цвет")
+        heartRow.performScrollTo().performClick()
+        row.performScrollTo().performClick()
+        compose.onNodeWithText(tr("Случайный цвет")).assertDoesNotExist()
+        assertEquals(idle("#E5A93B", 20), value("idle"))
+    }
+
+    @Test fun aLightThatIsOffForHeartsHidesTheirSettingsAndKeepsThem() {
+        open()
+        val on = compose.onNodeWithText(tr("Светиться на сердечко"))
+        on.performClick()
+        heartRow.assertDoesNotExist()
+        compose.onNodeWithText(tr("Сердцебиение")).assertDoesNotExist()
+        row.assertExists()
+        shot("ru/light-heart-off")
+        on.performClick()
+        heartRow.assertExists()
         assertEquals(Catalog.PINK, value("color").asText)
     }
 }
