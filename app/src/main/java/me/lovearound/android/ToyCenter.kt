@@ -115,6 +115,14 @@ object StaleBond {
 }
 
 /**
+ * Whether a device heard nearby belongs in the search. A toy says so with its
+ * service, unless it is this phone's already; a board with Wi-Fi with its
+ * setup service. The name alone is not enough: a toy that has its phone, this
+ * one or another, goes on saying the name, and it is no new board.
+ */
+internal fun waitsForSetup(toy: Boolean, mine: Boolean, wifiSetup: Boolean) = if (toy) !mine else wifiSetup
+
+/**
  * Bluetooth: what is near in setup mode, and the link to the Bluetooth-only
  * toys this phone talks for (server docs, "Bluetooth-only toys"). The
  * iPhone app's ToyCenter.swift.
@@ -132,14 +140,6 @@ object StaleBond {
  * Everything here runs on the main thread.
  */
 @SuppressLint("MissingPermission")
-/**
- * Whether a device heard nearby belongs in the search. A toy says so with its
- * service, unless it is this phone's already; a board with Wi-Fi with its
- * setup service. The name alone is not enough: a toy that has its phone, this
- * one or another, goes on saying the name, and it is no new board.
- */
-internal fun waitsForSetup(toy: Boolean, mine: Boolean, wifiSetup: Boolean) = if (toy) !mine else wifiSetup
-
 class ToyCenter(context: Context, val demo: Boolean) {
     enum class Radio { Unknown, On, Off, NoPermission, Unsupported }
 

@@ -14,6 +14,12 @@ internal class UnsavedValues {
     /** Counts the saves the server took: an answer asked for before one may be older than it. */
     private val saves = mutableMapOf<String, Int>()
 
+    /** Counts the sign-outs: an answer asked for before one is nobody's. */
+    private var session = 0
+
+    /** What an answer can know of: taken before asking the server. */
+    data class Mark(val session: Int, val saves: Map<String, Int>)
+
     fun change(id: String, part: String, setting: String, value: JsonElement) {
         waiting[id] = (waiting[id] ?: emptyMap()).over(mapOf(part to mapOf(setting to value)))
     }
@@ -43,14 +49,38 @@ internal class UnsavedValues {
         waiting[id] = again.over(waiting[id] ?: emptyMap())
     }
 
-    /** Taken before asking the server, for `settled`. */
-    fun mark(): Map<String, Int> = saves.toMap()
-
-    /** `answer`, asked for at `mark`, with what was changed here since; `shown` is the device as it is now. */
-    fun settled(answer: Device, shown: Device?, mark: Map<String, Int>): Device {
-        val base = if (shown != null && saves[answer.id] != mark[answer.id]) answer.valuesOf(shown) else answer
-        return onTop(onTop(base, sending[answer.id]), waiting[answer.id])
+    /** The device is removed: its changes go with it, and a list asked for before has it still. */
+    fun forget(id: String) {
+        waiting.remove(id)
+        sending.remove(id)
+        saves[id] = (saves[id] ?: 0) + 1
     }
+
+    fun mark() = Mark(session, saves.toMap())
+
+    /** Whether the person signed out since. */
+    fun isOver(mark: Mark) = mark.session != session
+
+    /** Whether an answer about this device, asked for at `mark`, may be older than a save. */
+    fun isStale(id: String, mark: Mark) = saves[id] != mark.saves[id]
+
+    /**
+     * An answer no save came in the middle of: one that may be older is asked
+     * for again, never mixed with what is on the screen. Null: the person
+     * signed out, or saves kept coming.
+     */
+    suspend fun <T> upToDate(ask: suspend () -> T): T? {
+        repeat(3) {
+            val asked = mark()
+            val answer = ask()
+            if (isOver(asked)) return null
+            if (mark() == asked) return answer
+        }
+        return null
+    }
+
+    /** The server's `answer` with what was changed here since. */
+    fun settled(answer: Device): Device = onTop(onTop(answer, sending[answer.id]), waiting[answer.id])
 
     private fun onTop(device: Device, values: PartValues?): Device {
         var out = device
@@ -64,6 +94,7 @@ internal class UnsavedValues {
         waiting.clear()
         sending.clear()
         saves.clear()
+        session += 1
     }
 
     private fun PartValues.over(newer: PartValues): PartValues =
