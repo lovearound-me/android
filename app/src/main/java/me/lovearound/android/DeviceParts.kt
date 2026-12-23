@@ -93,6 +93,9 @@ object Catalog {
         else -> name
     }
 
+    /** Whether an effect shows the color the person picked. */
+    fun usesColor(effect: String) = effect != "rainbow"
+
     fun melody(name: String): String = when (name) {
         "short" -> tr("Короткая")
         "two_notes" -> tr("Две ноты")
@@ -170,7 +173,7 @@ object Catalog {
         val bits = mutableListOf<String>()
         when (kind) {
             PartKind.Light -> {
-                if (part.has("color")) value("color").asText?.let { bits += colorName(it) }
+                if (part.has("color") && !(part.has("effect") && value("effect").asText?.let(::usesColor) == false)) value("color").asText?.let { bits += colorName(it) }
                 if (part.has("effect")) value("effect").asText?.let { bits += lower(effect(it)) }
                 if (part.has("brightness")) value("brightness").asInt?.let { bits += "$it%" }
                 if (bits.size < 2 && part.has("duration")) value("duration").asInt?.let { bits += seconds(it) }

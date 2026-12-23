@@ -247,4 +247,16 @@ class NightLightColorTest {
         compose.onNodeWithContentDescription(tr("Яркость")).assertExists()
         shot("ru/light-simple")
     }
+
+    @Test fun aRainbowHasNoColorToPickAndKeepsTheOnePicked() {
+        open(null)
+        swatches("Розовый").assertCountEquals(1)
+        compose.onNodeWithText(tr("Радуга")).performClick()
+        swatches("Розовый").assertCountEquals(0)
+        compose.onNodeWithText(tr("Каждый раз другой")).assertDoesNotExist()
+        shot("ru/light-simple-rainbow")
+        compose.onNodeWithText(tr("Сердцебиение")).performClick()
+        swatches("Розовый").assertCountEquals(1)
+        assertEquals(Catalog.PINK, value("color").asText)
+    }
 }

@@ -215,22 +215,23 @@ fun AppliedLine(model: AppModel, device: Device, light: Boolean = false) {
 @Composable
 private fun LightPage(its: PartSetter) {
     Group { SwitchRow(tr("Светиться на сердечко"), its.bool("on"), { its.put("on", it) }, tint = C.link) }
-    if (its.has("color")) {
-        Group(header = tr("Цвет")) {
-            ColorSwatches(Catalog.index(its.text("color")) ?: -1, { its.put("color", Catalog.hex(it)) })
-            RowDivider()
-            CheckRow(tr("Каждый раз другой"), its.text("color") == "random", { its.put("color", "random") }) {
-                Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.sweepGradient(
-                    listOf(0xFFF07A62, 0xFFE5A93B, 0xFF6FAE7C, 0xFF3FB3A8, 0xFF4E9BD8, 0xFF9B83DD, 0xFFE86A9A, 0xFFF07A62).map { Color(it) })))
-                Spacer(Modifier.width(10.dp))
-            }
-        }
-    }
     val effects = its.part.effects?.takeIf { its.has("effect") && it.isNotEmpty() }
-    if (effects != null || its.has("brightness") || its.has("auto_brightness")) {
+    // A rainbow has its own colors: none to pick.
+    val color = its.has("color") && (effects == null || Catalog.usesColor(its.text("effect")))
+    if (effects != null || color || its.has("brightness") || its.has("auto_brightness")) {
         Group(header = tr("Как")) {
             Rows {
                 if (effects != null) row { Chips(effects, its.text("effect"), Catalog::effect) { its.put("effect", it) } }
+                if (color) {
+                    row { ColorSwatches(Catalog.index(its.text("color")) ?: -1, { its.put("color", Catalog.hex(it)) }) }
+                    row {
+                        CheckRow(tr("Каждый раз другой"), its.text("color") == "random", { its.put("color", "random") }) {
+                            Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.sweepGradient(
+                                listOf(0xFFF07A62, 0xFFE5A93B, 0xFF6FAE7C, 0xFF3FB3A8, 0xFF4E9BD8, 0xFF9B83DD, 0xFFE86A9A, 0xFFF07A62).map { Color(it) })))
+                            Spacer(Modifier.width(10.dp))
+                        }
+                    }
+                }
                 if (its.has("brightness")) row { LevelRow(tr("Яркость"), its.int("brightness"), 1..100, percent = true) { its.put("brightness", it) } }
                 if (its.has("auto_brightness")) row {
                     SwitchRow(tr("Яркость по освещению"), its.bool("auto_brightness"), { its.put("auto_brightness", it) }, tint = C.link)
