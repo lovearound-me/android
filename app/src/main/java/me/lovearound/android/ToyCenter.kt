@@ -132,6 +132,14 @@ object StaleBond {
  * Everything here runs on the main thread.
  */
 @SuppressLint("MissingPermission")
+/**
+ * Whether a device heard nearby belongs in the search. A toy says so with its
+ * service, unless it is this phone's already; a board with Wi-Fi with its
+ * setup service. The name alone is not enough: a toy that has its phone, this
+ * one or another, goes on saying the name, and it is no new board.
+ */
+internal fun waitsForSetup(toy: Boolean, mine: Boolean, wifiSetup: Boolean) = if (toy) !mine else wifiSetup
+
 class ToyCenter(context: Context, val demo: Boolean) {
     enum class Radio { Unknown, On, Off, NoPermission, Unsupported }
 
@@ -453,10 +461,10 @@ class ToyCenter(context: Context, val demo: Boolean) {
             val toy = ParcelUuid(SERVICE) in services
             if (!toy && !name.startsWith(NAME_PREFIX)) return
             val address = result.device.address
-            // A toy already this phone's is not waiting to be set up.
-            if (toy && address in known.values) return
             // A packet without the setup service doesn't take away the one heard before.
-            hits[address] = result.device to (services.firstOrNull { it.uuid != SERVICE }?.toString() ?: hits[address]?.second)
+            val setup = services.firstOrNull { it.uuid != SERVICE }?.toString() ?: hits[address]?.second
+            if (!waitsForSetup(toy, mine = address in known.values, wifiSetup = setup != null)) return
+            hits[address] = result.device to setup
             heardAt[address] = System.currentTimeMillis()
             val entry = Found(address, name.ifEmpty { "Love Around" }, result.rssi, toy)
             val i = found.indexOfFirst { it.id == address }

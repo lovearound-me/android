@@ -422,7 +422,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
         if (rebinding) {
             AlertDialog({ rebinding = false }, containerColor = C.paper,
                 title = { Text(tr("Привязать к другому телефону")) },
-                text = { Text(tr("Игрушка дружит с одним телефоном. Отключи её здесь, зажми её кнопку на 3 секунды и подключи с другого телефона: «Подключить устройство» → «Рядом, по Bluetooth».")) },
+                text = { Text(tr("Игрушка дружит с одним телефоном. Отключи её здесь и подключи с другого телефона: «Подключить устройство» → «Рядом, по Bluetooth».")) },
                 confirmButton = { TextButton({ rebinding = false }) { Text(tr("Понятно"), color = C.link) } })
         }
         if (confirmingToken) {

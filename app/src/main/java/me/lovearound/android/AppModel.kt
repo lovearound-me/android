@@ -310,11 +310,10 @@ class AppModel(
     /** Counts writes to it: a list asked for before one is not mirrored. */
     private var phoneWrites = 0
     private var foreground = false
-    // Device values on their way to the server (DeviceModel.kt): what
-    // changed and isn't sent yet, the wait before sending, who is sending.
-    internal val pendingValues = mutableMapOf<String, MutableMap<String, MutableMap<String, kotlinx.serialization.json.JsonElement>>>()
+    // Device values on their way to the server (DeviceModel.kt), and the
+    // wait before sending.
+    internal val unsaved = UnsavedValues()
     internal val valueWaits = mutableMapOf<String, Job>()
-    internal val valueFlights = mutableSetOf<String>()
     /** When a heart last went to the toys: the socket and the notification both come for one heart. */
     internal var lastToyHeart = 0L
     /** The contacts message each toy last got, so it is sent only on a change. */
@@ -984,8 +983,9 @@ class AppModel(
         if (demo != null || !signedIn) return
         val own = ownDeviceId
         val writes = phoneWrites
+        val mark = unsaved.mark()
         try {
-            val list = api.devices()
+            val list = api.devices().map { got -> unsaved.settled(got, devices.firstOrNull { it.id == got.id }, mark) }
             devicesLoaded = true
             devices = list
             hiddenLost.loaded(list)
@@ -998,7 +998,10 @@ class AppModel(
                 }
             }
             // Set from another phone or the site: a toy near hears of it now, not at its next link.
-            for (device in list) if (device.throughPhone && device.id in toys.near && !device.isApplied) writeSettings(device)
+            // One with changes on their way hears of them once they are saved.
+            for (device in list) {
+                if (device.throughPhone && device.id in toys.near && !device.isApplied && !unsaved.has(device.id)) writeSettings(device)
+            }
             devicesProblem = null
         } catch (e: AuthError) {
             if (e.endsSession) signOut() else devicesProblem = tr("Не получилось загрузить устройства")
@@ -1036,8 +1039,9 @@ class AppModel(
         devices = devices.map { if (it.id == id) change.applied(it) else it }
         if (demo != null) return true
         if (id == ownDeviceId) phoneWrites++
+        val mark = unsaved.mark()
         return try {
-            val updated = api.updateDevice(id, change.body())
+            val updated = unsaved.settled(api.updateDevice(id, change.body()), devices.firstOrNull { it.id == id }, mark)
             devices = devices.map { if (it.id == id) updated else it }
             // This phone's own card: its switches here follow.
             if (id == ownDeviceId) mirror(updated)
@@ -1048,7 +1052,8 @@ class AppModel(
             if (e.endsSession) signOut()
             false
         } catch (e: Exception) {
-            devices = devices.map { if (it.id == id) before else it }
+            // Its settings are not this change's: they stay as they are now.
+            devices = devices.map { if (it.id == id) before.valuesOf(it) else it }
             show(saveError(e), failed = true)
             false
         }
@@ -1327,7 +1332,7 @@ class AppModel(
         connecting = null
         toyGone = null
         closeSample()
-        pendingValues.clear()
+        unsaved.clear()
         valueWaits.values.forEach { it.cancel() }
         valueWaits.clear()
         toyContacts.clear()

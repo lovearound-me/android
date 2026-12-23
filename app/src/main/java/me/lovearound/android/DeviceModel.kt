@@ -31,7 +31,7 @@ fun AppModel.setValue(id: String, part: DevicePart, setting: String, value: Json
         demoApply(id)
         return
     }
-    pendingValues.getOrPut(id) { mutableMapOf() }.getOrPut(part.id) { mutableMapOf() }[setting] = value
+    unsaved.change(id, part.id, setting, value)
     sendValues(id, 600)
 }
 
@@ -47,18 +47,16 @@ private fun AppModel.sendValues(id: String, after: Long) {
 
 /** Sends what waits for `id`, one request at a time. */
 suspend fun AppModel.flushValues(id: String) {
-    if (id in valueFlights) {
+    if (unsaved.isSending(id)) {
         sendValues(id, 300)
         return
     }
-    val sending = pendingValues.remove(id)?.takeIf { it.isNotEmpty() } ?: return
-    valueFlights += id
+    val sending = unsaved.take(id) ?: return
     try {
-        var updated = api.setDeviceValues(id, sending)
+        val answer = api.setDeviceValues(id, sending)
+        unsaved.saved(id)
         // What changed meanwhile stays on top of the server's answer.
-        for ((part, settings) in pendingValues[id] ?: emptyMap()) {
-            for ((setting, value) in settings) updated = updated.with(part, setting, value)
-        }
+        val updated = unsaved.settled(answer, null, unsaved.mark())
         replace(updated)
         if (updated.throughPhone) writeSettings(updated)
     } catch (e: Exception) {
@@ -66,16 +64,16 @@ suspend fun AppModel.flushValues(id: String) {
             signOut()
         } else if (e is ApiError && e.status == 429) {
             // Too many in a minute: the same values, with anything newer, a little later.
-            val newer = pendingValues[id]
-            for ((part, settings) in newer ?: emptyMap()) sending.getOrPut(part) { mutableMapOf() }.putAll(settings)
-            pendingValues[id] = sending
+            unsaved.retry(id)
             sendValues(id, 6000)
         } else {
+            unsaved.refused(id)
             show(tr("Не получилось сохранить"), failed = true)
             scope.launch { loadDevices() }
         }
     } finally {
-        valueFlights -= id
+        // Whatever ended it, the next change can be sent.
+        unsaved.refused(id)
     }
 }
 

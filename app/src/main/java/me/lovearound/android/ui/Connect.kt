@@ -591,8 +591,8 @@ private fun NearbyStep(model: AppModel, flow: ConnectFlow, back: () -> Unit) {
                     Icon(Icons.Filled.RadioButtonChecked, null, tint = C.link, modifier = Modifier.size(28.dp))
                     Spacer(Modifier.width(14.dp))
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(tr("Зажми кнопку на устройстве на 3 секунды, пока оно не замигает. Так его будет видно 5 минут."), color = C.ink, fontSize = 15.sp)
-                        Text(tr("Новое устройство видно сразу, кнопка не нужна."), color = C.muted, fontSize = 14.sp)
+                        Text(tr("Новое устройство просто включи: первые 5 минут кнопка не нужна."), color = C.ink, fontSize = 15.sp)
+                        Text(tr("Включено давно? Зажми на нём кнопку, пока не загорится белый свет или не заполнится полоска на экране. Держи не дольше 12 секунд."), color = C.muted, fontSize = 14.sp)
                     }
                 }
             }
