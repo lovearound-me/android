@@ -253,7 +253,7 @@ class NightLightColorTest {
         swatches("Розовый").assertCountEquals(1)
         compose.onNodeWithText(tr("Радуга")).performClick()
         swatches("Розовый").assertCountEquals(0)
-        compose.onNodeWithText(tr("Каждый раз другой")).assertDoesNotExist()
+        compose.onNodeWithText(tr("Случайный цвет")).assertDoesNotExist()
         shot("ru/light-simple-rainbow")
         compose.onNodeWithText(tr("Сердцебиение")).performClick()
         swatches("Розовый").assertCountEquals(1)

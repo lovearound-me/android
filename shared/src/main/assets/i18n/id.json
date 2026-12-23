@@ -153,7 +153,6 @@
   "Ищем рядом": "Mencari di sekitar",
   "Ищем устройство…": "Mencari perangkat…",
   "Каждое нажатие выбирает следующего человека. Плата мигает его цветом. Пауза 3 секунды — и сердечко улетит.": "Setiap kali tombol ditekan, orang berikutnya dipilih. Papan berkedip dengan warna orang itu. Tunggu 3 detik untuk mengirim hati.",
-  "Каждый раз другой": "Berbeda setiap kali",
   "Как": "Caranya",
   "Как встречает сердечко": "Cara menyambut hati",
   "Как ему связываться": "Cara terhubung",
@@ -567,7 +566,6 @@
   "другой телефон": "ponsel lain",
   "ещё не подключался": "belum pernah terhubung",
   "и введи код": "lalu masukkan kodenya",
-  "каждый раз другой": "berbeda setiap kali",
   "как у этого телефона": "sama seperti ponsel ini",
   "кому-нибудь": "seseorang",
   "круглые сутки": "sepanjang hari",
@@ -596,5 +594,7 @@
   "через телефон": "lewat ponsel",
   "через этот телефон": "lewat ponsel ini",
   "это устройство": "perangkat ini",
-  "этот телефон": "ponsel ini"
+  "этот телефон": "ponsel ini",
+  "Случайный цвет": "Warna acak",
+  "случайный цвет": "warna acak"
 }

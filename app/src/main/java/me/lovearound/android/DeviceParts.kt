@@ -75,7 +75,7 @@ object Catalog {
 
     /** «розовый» for one of the twelve, the hex itself for any other. */
     fun colorName(hex: String): String {
-        if (hex == "random") return tr("каждый раз другой")
+        if (hex == "random") return tr("случайный цвет")
         val i = index(hex) ?: return hex
         return lower(Palette.all[i].name)
     }

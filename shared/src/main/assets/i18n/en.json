@@ -153,7 +153,6 @@
   "Ищем рядом": "Looking nearby",
   "Ищем устройство…": "Looking for the device…",
   "Каждое нажатие выбирает следующего человека. Плата мигает его цветом. Пауза 3 секунды — и сердечко улетит.": "Each press selects the next person. The board flashes their color. Pause for 3 seconds to send them a heart.",
-  "Каждый раз другой": "A different one each time",
   "Как": "How",
   "Как встречает сердечко": "How it greets a heart",
   "Как ему связываться": "How it connects",
@@ -567,7 +566,6 @@
   "другой телефон": "another phone",
   "ещё не подключался": "hasn’t connected yet",
   "и введи код": "and enter the code",
-  "каждый раз другой": "different each time",
   "как у этого телефона": "same as this phone",
   "кому-нибудь": "someone",
   "круглые сутки": "all day and night",
@@ -596,5 +594,7 @@
   "через телефон": "through the phone",
   "через этот телефон": "through this phone",
   "это устройство": "this device",
-  "этот телефон": "this phone"
+  "этот телефон": "this phone",
+  "Случайный цвет": "Random color",
+  "случайный цвет": "random color"
 }

@@ -153,7 +153,6 @@
   "Ищем рядом": "Cerco qui vicino",
   "Ищем устройство…": "Cerco il dispositivo…",
   "Каждое нажатие выбирает следующего человека. Плата мигает его цветом. Пауза 3 секунды — и сердечко улетит.": "Ogni pressione seleziona la persona successiva. La scheda lampeggia nel suo colore. Fai una pausa di 3 secondi per inviarle un cuore.",
-  "Каждый раз другой": "Ogni volta diverso",
   "Как": "Come",
   "Как встречает сердечко": "Come accoglie un cuore",
   "Как ему связываться": "Come si collega",
@@ -567,7 +566,6 @@
   "другой телефон": "un altro telefono",
   "ещё не подключался": "non si è ancora collegato",
   "и введи код": "e inserisci il codice",
-  "каждый раз другой": "ogni volta diverso",
   "как у этого телефона": "come su questo telefono",
   "кому-нибудь": "qualcuno",
   "круглые сутки": "giorno e notte",
@@ -596,5 +594,7 @@
   "через телефон": "tramite il telefono",
   "через этот телефон": "tramite questo telefono",
   "это устройство": "questo dispositivo",
-  "этот телефон": "questo telefono"
+  "этот телефон": "questo telefono",
+  "Случайный цвет": "Colore a caso",
+  "случайный цвет": "colore a caso"
 }

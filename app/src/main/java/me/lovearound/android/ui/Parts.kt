@@ -225,7 +225,7 @@ private fun LightPage(its: PartSetter) {
                 if (color) {
                     row { ColorSwatches(Catalog.index(its.text("color")) ?: -1, { its.put("color", Catalog.hex(it)) }) }
                     row {
-                        CheckRow(tr("Каждый раз другой"), its.text("color") == "random", { its.put("color", "random") }) {
+                        CheckRow(tr("Случайный цвет"), its.text("color") == "random", { its.put("color", "random") }) {
                             Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.sweepGradient(
                                 listOf(0xFFF07A62, 0xFFE5A93B, 0xFF6FAE7C, 0xFF3FB3A8, 0xFF4E9BD8, 0xFF9B83DD, 0xFFE86A9A, 0xFFF07A62).map { Color(it) })))
                             Spacer(Modifier.width(10.dp))

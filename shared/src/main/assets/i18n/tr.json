@@ -153,7 +153,6 @@
   "Ищем рядом": "Yakında aranıyor",
   "Ищем устройство…": "Cihaz aranıyor…",
   "Каждое нажатие выбирает следующего человека. Плата мигает его цветом. Пауза 3 секунды — и сердечко улетит.": "Her basışta sıradaki kişi seçilir. Kart o kişinin renginde yanıp söner. 3 saniye beklersen kalp ona gider.",
-  "Каждый раз другой": "Her seferinde farklı",
   "Как": "Nasıl",
   "Как встречает сердечко": "Kalbi nasıl karşılar",
   "Как ему связываться": "Nasıl bağlanır",
@@ -567,7 +566,6 @@
   "другой телефон": "başka telefon",
   "ещё не подключался": "henüz bağlanmadı",
   "и введи код": "ve kodu gir",
-  "каждый раз другой": "her seferinde farklı",
   "как у этого телефона": "bu telefondaki gibi",
   "кому-нибудь": "biri",
   "круглые сутки": "gün boyu",
@@ -596,5 +594,7 @@
   "через телефон": "telefon üzerinden",
   "через этот телефон": "bu telefon üzerinden",
   "это устройство": "bu cihaz",
-  "этот телефон": "bu telefon"
+  "этот телефон": "bu telefon",
+  "Случайный цвет": "Rastgele renk",
+  "случайный цвет": "rastgele renk"
 }

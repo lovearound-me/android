@@ -121,7 +121,7 @@ class DevicePartsTest {
         assertEquals("кому-нибудь · долго: человеку", Catalog.summary(parts[2], ring, emptyList()))
         val band = Demo.band()
         assertEquals("сердцебиение · 60%", Catalog.summary(band.about!!.shownParts[0], band, people))
-        assertEquals("каждый раз другой · 3 с", Catalog.summary(band.about!!.shownParts[1], band, people))
+        assertEquals("случайный цвет · 3 с", Catalog.summary(band.about!!.shownParts[1], band, people))
     }
 
     @Test fun buttonTargets() {
