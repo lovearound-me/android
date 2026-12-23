@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -26,6 +28,8 @@ import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Power
 import androidx.compose.material.icons.filled.RadioButtonChecked
@@ -38,7 +42,13 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,7 +56,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
@@ -55,6 +68,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -116,6 +130,17 @@ private class PartSetter(val model: AppModel, val device: Device, val part: Devi
     fun put(setting: String, value: String) = put(setting, JsonPrimitive(value))
     fun put(setting: String, value: Int) { if (value != int(setting)) put(setting, JsonPrimitive(value)) }
     fun put(setting: String, value: Boolean) = put(setting, JsonPrimitive(value))
+
+    /**
+     * One field of the night light. The other is as the model has it now, not
+     * as last drawn: two changes may come within a frame. Off by now, it stays off.
+     */
+    fun putNight(field: String, value: JsonElement) {
+        val now = model.devices.firstOrNull { it.id == device.id }?.value(part, "idle") as? JsonObject ?: return
+        if (now.at("brightness").asInt == null || now[field] == value) return
+        put("idle", JsonObject(mapOf("color" to JsonPrimitive(Catalog.PINK)) + now + (field to value)))
+    }
+
     fun bool(setting: String) = value(setting).asBool ?: false
     fun int(setting: String) = value(setting).asInt ?: 0
     fun text(setting: String) = value(setting).asText ?: ""
@@ -189,8 +214,7 @@ private fun LightPage(its: PartSetter) {
     Group { SwitchRow(tr("Светиться на сердечко"), its.bool("on"), { its.put("on", it) }, tint = C.link) }
     if (its.has("color")) {
         Group(header = tr("Цвет")) {
-            val now = its.text("color").uppercase()
-            ColorSwatches(Palette.all.indices.firstOrNull { Catalog.hex(it) == now } ?: -1, { its.put("color", Catalog.hex(it)) })
+            ColorSwatches(Catalog.index(its.text("color")) ?: -1, { its.put("color", Catalog.hex(it)) })
             RowDivider()
             CheckRow(tr("Каждый раз другой"), its.text("color") == "random", { its.put("color", "random") }) {
                 Box(Modifier.size(22.dp).clip(CircleShape).background(Brush.sweepGradient(
@@ -222,14 +246,38 @@ private fun LightPage(its: PartSetter) {
                 its.put("idle", if (on) buildJsonObject { put("color", color); put("brightness", 10) } else JsonPrimitive("off"))
             }, tint = C.link)
             if (level != null) {
+                val color = idle.at("color").asText ?: Catalog.PINK
                 RowDivider()
-                LevelRow(tr("Яркость ночника"), level, 1..100, percent = true) { new ->
-                    if (new != level) its.put("idle", buildJsonObject {
-                        put("color", idle.at("color").asText ?: Catalog.PINK); put("brightness", new)
-                    })
-                }
+                LevelRow(tr("Яркость ночника"), level, 1..100, percent = true) { its.putNight("brightness", JsonPrimitive(it)) }
+                RowDivider()
+                NightColorRow(color) { its.putNight("color", JsonPrimitive(it)) }
             }
         }
+    }
+}
+
+/** «Цвет ночника»: the color it has now; a tap opens the twelve under it, another closes them. */
+@Composable
+private fun NightColorRow(color: String, set: (String) -> Unit) {
+    var open by remember { mutableStateOf(false) }
+    val index = Catalog.index(color)
+    GroupRow(Modifier.semantics {
+        role = Role.Button
+        // TalkBack says «expanded» or «collapsed» by which of the two is offered.
+        if (open) collapse { open = false; true } else expand { open = true; true }
+    }, onClick = { open = !open }) {
+        Text(tr("Цвет ночника"), color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
+        Box(Modifier.size(22.dp).clip(CircleShape).background(Color(Catalog.argb(color) ?: Palette.all[1].argb))
+            .semantics { if (index != null) contentDescription = Palette.all[index].name })
+        Spacer(Modifier.width(8.dp))
+        Icon(if (open) Icons.Filled.KeyboardArrowUp else Icons.Filled.KeyboardArrowDown, null, tint = C.faint)
+    }
+    if (open) {
+        // The page's last row: they'd open below the screen's edge, as if the tap did nothing.
+        val view = remember { BringIntoViewRequester() }
+        LaunchedEffect(view) { withFrameNanos {}; view.bringIntoView() }
+        Box(Modifier.bringIntoViewRequester(view)) { ColorSwatches(index ?: -1, { set(Catalog.hex(it)) }) }
     }
 }
 

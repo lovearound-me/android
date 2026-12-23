@@ -70,10 +70,13 @@ object Catalog {
         return hex.drop(1).toLongOrNull(16)?.let { 0xFF000000 or it }
     }
 
+    /** Which of the twelve a `#RRGGBB` is; null for any other. */
+    fun index(hex: String?): Int? = Palette.all.indices.firstOrNull { hex(it) == hex?.uppercase() }
+
     /** «розовый» for one of the twelve, the hex itself for any other. */
     fun colorName(hex: String): String {
         if (hex == "random") return tr("каждый раз другой")
-        val i = Palette.all.indices.firstOrNull { hex(it) == hex.uppercase() } ?: return hex
+        val i = index(hex) ?: return hex
         return lower(Palette.all[i].name)
     }
 
