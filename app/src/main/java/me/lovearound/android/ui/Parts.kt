@@ -209,7 +209,8 @@ fun AppliedLine(model: AppModel, device: Device, light: Boolean = false) {
 
 /**
  * «Свет»: on, a color of the twelve or a different one each time, the
- * device's own effects, brightness, speed, how long, a night light.
+ * device's own effects, brightness, a night light. How fast an effect goes
+ * and how long it lasts is the device's own business.
  */
 @Composable
 private fun LightPage(its: PartSetter) {
@@ -226,13 +227,11 @@ private fun LightPage(its: PartSetter) {
         }
     }
     val effects = its.part.effects?.takeIf { its.has("effect") && it.isNotEmpty() }
-    if (effects != null || its.has("brightness") || its.has("speed") || its.has("duration") || its.has("auto_brightness")) {
+    if (effects != null || its.has("brightness") || its.has("auto_brightness")) {
         Group(header = tr("Как")) {
             Rows {
                 if (effects != null) row { Chips(effects, its.text("effect"), Catalog::effect) { its.put("effect", it) } }
                 if (its.has("brightness")) row { LevelRow(tr("Яркость"), its.int("brightness"), 1..100, percent = true) { its.put("brightness", it) } }
-                if (its.has("speed")) row { LevelRow(tr("Скорость"), its.int("speed"), 1..100) { its.put("speed", it) } }
-                if (its.has("duration")) row { StepRow(tr("Сколько светится"), its.int("duration"), 1..60, Catalog::seconds) { its.put("duration", it) } }
                 if (its.has("auto_brightness")) row {
                     SwitchRow(tr("Яркость по освещению"), its.bool("auto_brightness"), { its.put("auto_brightness", it) }, tint = C.link)
                 }

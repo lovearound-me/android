@@ -238,4 +238,13 @@ class NightLightColorTest {
         row.performScrollTo().performClick()
         shot("de/light-night-small")
     }
+
+    /** What an effect does in time is the device's: only which one, and how bright. */
+    @Test fun anEffectAndABrightnessAndNoMore() {
+        open(null)
+        compose.onNodeWithText(tr("Скорость")).assertDoesNotExist()
+        compose.onNodeWithText(tr("Сколько светится")).assertDoesNotExist()
+        compose.onNodeWithContentDescription(tr("Яркость")).assertExists()
+        shot("ru/light-simple")
+    }
 }
