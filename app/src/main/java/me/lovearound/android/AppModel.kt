@@ -203,6 +203,7 @@ class AppModel(
             writeContactsToToys()
         }
     private val hiddenLost = HiddenLost(prefs)
+    internal val nightLights = NightLights(prefs)
     /** Out of touch, and not put away by hand: what «Нет связи с …» on the home screen says. */
     val lostToShow: List<Device> get() = hiddenLost.shown(lostDevices(devices))
     /** The cross or a swipe on that banner: every device it named. */
@@ -989,6 +990,7 @@ class AppModel(
             devicesLoaded = true
             devices = list
             hiddenLost.loaded(list)
+            nightLights.loaded(list)
             if (own != null && own == ownDeviceId) {
                 val mine = list.firstOrNull { it.id == own }
                 when {
@@ -1362,6 +1364,7 @@ class AppModel(
         lastSent = emptyMap()
         applyPaused(null)
         hiddenLost.clear()
+        nightLights.clear()
         anyoneSend?.cancel()
         sendingAnyone = false
         anyoneWait.clear()

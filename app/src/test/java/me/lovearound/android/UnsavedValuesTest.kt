@@ -35,6 +35,18 @@ class UnsavedValuesTest {
         assertEquals("Ночник", got(lamp(50, name = "Ночник")).name)
     }
 
+    /** «Настройки применены» is about what the page shows, not about what was before it. */
+    @Test fun nothingUnsavedCountsAsApplied() {
+        val answer = lamp(50).copy(applied = "r1")
+        assertTrue(got(answer).isApplied)
+        set(20)
+        assertFalse(got(answer).isApplied)
+        unsaved.take("d1")
+        assertFalse(got(answer).isApplied)
+        unsaved.saved("d1")
+        assertTrue(got(lamp(20, "r2").copy(applied = "r2")).isApplied)
+    }
+
     @Test fun nullOnItsWayStaysTheDefault() {
         unsaved.change("d1", "ring", "brightness", JsonNull)
         unsaved.take("d1")

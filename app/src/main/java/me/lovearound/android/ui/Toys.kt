@@ -301,7 +301,7 @@ private fun StatusLine(model: AppModel, device: Device) {
 /**
  * A device's card: a row per part it says it is made of (protocol v1,
  * DeviceParts.kt), who can reach it, what it does, its name; its link;
- * «Проверить»; a board's new token; disconnecting. Each row opens a page of
+ * «Пробное сердечко»; a board's new token; disconnecting. Each row opens a page of
  * its own. A device that said nothing about itself keeps the plain card.
  */
 @Composable
@@ -405,7 +405,7 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                     GroupRow(onClick = { scope.launch { model.preview(device) } }) {
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Filled.Favorite, null, tint = C.link, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(8.dp))
-                            Text(tr("Проверить"), color = C.link, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+                            Text(tr("Пробное сердечко"), color = C.link, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }

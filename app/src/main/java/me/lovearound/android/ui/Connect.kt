@@ -887,7 +887,7 @@ private fun WifiStep(flow: ConnectFlow, back: () -> Unit) {
     }
 }
 
-/** The last step: what is done and what is being done; then «Проверить» and «Настроить». */
+/** The last step: what is done and what is being done; then «Пробное сердечко» and «Настроить». */
 @Composable
 private fun ProgressStep(model: AppModel, flow: ConnectFlow, close: () -> Unit) {
     val scope = rememberCoroutineScope()
@@ -903,7 +903,7 @@ private fun ProgressStep(model: AppModel, flow: ConnectFlow, close: () -> Unit) 
         StepColumn(bottom = {
             val device = flow.made
             if (flow.finished && device != null) {
-                WideButton(tr("Проверить"), { scope.launch { model.preview(model.devices.firstOrNull { it.id == device.id } ?: device) } },
+                WideButton(tr("Пробное сердечко"), { scope.launch { model.preview(model.devices.firstOrNull { it.id == device.id } ?: device) } },
                     filled = false, icon = Icons.Filled.Favorite, iconTint = C.heart)
                 WideButton(tr("Настроить"), {
                     model.tab = AppModel.Tab.Toys

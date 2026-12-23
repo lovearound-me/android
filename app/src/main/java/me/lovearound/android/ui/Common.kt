@@ -15,6 +15,7 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
@@ -27,6 +28,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -45,6 +47,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -57,6 +60,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
@@ -240,13 +244,14 @@ fun GroupRow(modifier: Modifier = Modifier, onClick: (() -> Unit)? = null, enabl
 @Composable
 fun SwitchRow(title: String, checked: Boolean, onChange: (Boolean) -> Unit, sub: String? = null, enabled: Boolean = true,
               tint: Color? = null) {
-    GroupRow(onClick = { onChange(!checked) }, enabled = enabled) {
+    // One control for a screen reader: its name and whether it is on.
+    GroupRow(Modifier.toggleable(checked, enabled = enabled, role = Role.Switch, onValueChange = onChange)) {
         Column(Modifier.weight(1f)) {
             Text(title, color = if (enabled) C.ink else C.faint, fontSize = 16.sp)
             if (sub != null) Text(sub, color = C.muted, fontSize = 13.sp)
         }
         Spacer(Modifier.width(12.dp))
-        Switch(checked, onChange, enabled = enabled, colors = SwitchDefaults.colors(
+        Switch(checked, null, Modifier.minimumInteractiveComponentSize(), enabled = enabled, colors = SwitchDefaults.colors(
             checkedTrackColor = tint ?: C.ok, checkedThumbColor = Color.White,
             uncheckedTrackColor = C.well, uncheckedBorderColor = C.faint.copy(alpha = 0.5f), uncheckedThumbColor = C.faint))
     }
@@ -272,25 +277,27 @@ fun SettingsRow(icon: ImageVector, tint: Color, title: String, sub: String, onCl
     }
 }
 
-/** The twelve colors in two rows of six. */
+/** The twelve colors, six in a row, or four where six would be too close to tap. */
 @Composable
 fun ColorSwatches(selection: Int, onSelect: (Int) -> Unit, enabled: Boolean = true) {
-    Column(Modifier.padding(horizontal = 14.dp, vertical = 14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        for (row in 0..1) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                for (col in 0..5) {
-                    val index = row * 6 + col
-                    val entry = Palette.all[index]
-                    Box(Modifier
-                        .size(40.dp)
-                        .clip(CircleShape)
-                        .background(entry.color)
-                        .selectable(selection == index, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
-                        .semantics { contentDescription = entry.name },
-                        contentAlignment = Alignment.Center) {
-                        if (selection == index) {
-                            Box(Modifier.size(34.dp).border(BorderStroke(3.dp, C.paper), CircleShape))
-                            Icon(Icons.Filled.Check, null, tint = Color.White, modifier = Modifier.size(18.dp))
+    BoxWithConstraints(Modifier.padding(10.dp)) {
+        val columns = if (maxWidth >= 48.dp * 6) 6 else 4
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (row in Palette.all.indices.chunked(columns)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    for (index in row) {
+                        val entry = Palette.all[index]
+                        Box(Modifier
+                            .size(48.dp)
+                            .clip(CircleShape)
+                            .selectable(selection == index, enabled = enabled, role = Role.RadioButton) { onSelect(index) }
+                            .semantics { contentDescription = entry.name },
+                            contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(40.dp).clip(CircleShape).background(entry.color))
+                            if (selection == index) {
+                                Box(Modifier.size(34.dp).border(BorderStroke(3.dp, C.paper), CircleShape))
+                                Icon(Icons.Filled.Check, null, tint = markOn(entry.color), modifier = Modifier.size(18.dp))
+                            }
                         }
                     }
                 }
@@ -298,6 +305,9 @@ fun ColorSwatches(selection: Int, onSelect: (Int) -> Unit, enabled: Boolean = tr
         }
     }
 }
+
+/** A check that is seen on the color: white is lost on the light ones. */
+fun markOn(color: Color): Color = if (color.luminance() > 0.3f) Color(0xFF2B211D) else Color.White
 
 /** A page over the tabs: a bar with «назад» and a title, then the content. */
 @OptIn(ExperimentalMaterial3Api::class)

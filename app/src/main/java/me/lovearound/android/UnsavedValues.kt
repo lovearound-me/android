@@ -79,8 +79,9 @@ internal class UnsavedValues {
         return null
     }
 
-    /** The server's `answer` with what was changed here since. */
-    fun settled(answer: Device): Device = onTop(onTop(answer, sending[answer.id]), waiting[answer.id])
+    /** The server's `answer` with what was changed here since: no device has that yet. */
+    fun settled(answer: Device): Device =
+        if (has(answer.id)) onTop(onTop(answer, sending[answer.id]), waiting[answer.id]).copy(applied = null) else answer
 
     private fun onTop(device: Device, values: PartValues?): Device {
         var out = device

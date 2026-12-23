@@ -120,7 +120,7 @@ class Api(private val auth: Auth) {
             put("values", JsonObject(values.mapValues { JsonObject(it.value) }))
         }))
 
-    /** «Проверить»: a heart on that one device, as it is set now. 409 "offline" without an open socket of it. */
+    /** «Пробное сердечко»: a heart on that one device, as it is set now. 409 "offline" without an open socket of it. */
     suspend fun previewDevice(id: String) { request("POST", "v1/devices/$id/preview") }
 
     /** For a toy this phone talks for: what it is made of → its `settings` message, to write to it. */

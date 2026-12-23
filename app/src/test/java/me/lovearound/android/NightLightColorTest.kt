@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.os.Looper
 import android.view.ViewGroup
 import androidx.activity.ComponentActivity
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -17,8 +18,11 @@ import androidx.compose.ui.test.assertContentDescriptionEquals
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasContentDescriptionExactly
+import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -28,12 +32,14 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.github.takahirom.roborazzi.captureRoboImage
+import java.time.Duration
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import me.lovearound.android.ui.LoveAroundTheme
 import me.lovearound.android.ui.PartPage
+import me.lovearound.android.ui.markOn
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -43,7 +49,6 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.time.Duration
 
 /** The light's page: a heart's light and a night light, each with a color row that opens the twelve under itself. */
 @RunWith(RobolectricTestRunner::class)
@@ -81,12 +86,12 @@ class NightLightColorTest {
         row.assert(SemanticsMatcher.keyNotDefined(if (open) SemanticsActions.Expand else SemanticsActions.Collapse))
     }
 
-    /** The mark is a check, white; none of the twelve colors has white in it. */
+    /** The mark is a check, white or, on a light color, dark; none of the twelve colors has either in it. */
     private fun SemanticsNodeInteraction.marked(): Boolean {
         performScrollTo()
         val pixels = pixels()
         val middle = pixels.width / 4 until pixels.width * 3 / 4
-        return middle.any { x -> middle.any { y -> pixels.getPixel(x, y) == Color.WHITE } }
+        return middle.any { x -> middle.any { y -> pixels.getPixel(x, y) in listOf(Color.WHITE, 0xFF2B211D.toInt()) } }
     }
 
     /** What is drawn where the node is (captureToImage waits for a frame that never comes here). */
@@ -222,8 +227,9 @@ class NightLightColorTest {
         assertEquals("off", value("idle").asText)
         row.assertDoesNotExist()
         swatches("Медовый").assertCountEquals(0)
+        // Back as it was before.
         night.performClick()
-        assertEquals(idle(Catalog.PINK, 10), value("idle"))
+        assertEquals(idle("#E5A93B", 20), value("idle"))
         assertOpen(false)
     }
 
@@ -235,10 +241,41 @@ class NightLightColorTest {
 
     @Test @Config(qualifiers = "w320dp-h640dp-xxhdpi") fun longWordsOnASmallScreen() {
         open(lang = "de")
-        val slider = compose.onNodeWithContentDescription(tr("Яркость ночника")).performScrollTo().fetchSemanticsNode()
-        assertTrue(slider.boundsInRoot.width >= 100 * slider.layoutInfo.density.density)
+        val sliders = listOf("Яркость", "Яркость ночника").map {
+            compose.onNodeWithContentDescription(tr(it)).performScrollTo().fetchSemanticsNode()
+        }
+        val dp = sliders[0].layoutInfo.density.density
+        assertTrue(sliders[1].boundsInRoot.width >= 240 * dp)
+        assertEquals(sliders[0].boundsInRoot.width, sliders[1].boundsInRoot.width)
         row.performScrollTo().performClick()
+        // Each color has its 48 dp, and no two share any of it.
+        val circles = Palette.all.map { swatches(it.name)[0].fetchSemanticsNode().boundsInRoot }
+        assertTrue(circles.all { it.width >= 47.9f * dp && it.height >= 47.9f * dp })
+        assertTrue(circles.indices.none { a -> circles.indices.any { b -> a != b && circles[a].deflate(1f).overlaps(circles[b]) } })
         shot("de/light-night-small")
+    }
+
+    @Test fun aNightLightNeverOnBeforeIsDimAndOfTheHeartsColor() {
+        open(null)
+        night.performScrollTo().performClick()
+        assertEquals(idle(Catalog.PINK, 10), value("idle"))
+    }
+
+    @Test fun aSwitchIsOneControlWithItsNameAndState() {
+        open()
+        compose.onAllNodes(isToggleable()).assertCountEquals(2)
+        night.assert(SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch))
+        night.assertIsOn()
+        night.performScrollTo().performClick()
+        night.assertIsOff()
+    }
+
+    /** At least 3:1 on each of the twelve: what a mark needs to be seen. */
+    @Test fun theMarkIsSeenOnEveryColor() {
+        for (entry in Palette.all) {
+            val (dark, light) = listOf(entry.color.luminance(), markOn(entry.color).luminance()).sorted()
+            assertTrue("${entry.argb}", (light + 0.05f) / (dark + 0.05f) >= 3f)
+        }
     }
 
     /** What an effect does in time is the device's: only which one, and how bright. */

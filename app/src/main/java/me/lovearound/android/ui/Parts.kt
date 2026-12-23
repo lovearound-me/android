@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
@@ -143,6 +142,22 @@ private class PartSetter(val model: AppModel, val device: Device, val part: Devi
         put("idle", JsonObject(now + ("color" to JsonPrimitive(color)) + (field to value)))
     }
 
+    /** The night light on or off; on, it is as it was before, or the heart's color, dim. */
+    fun switchNight(on: Boolean) {
+        val now = model.devices.firstOrNull { it.id == device.id }?.value(part, "idle")
+        if (!on) {
+            (now as? JsonObject)?.takeIf { it.at("brightness").asInt != null }?.let { model.nightLights.remember(device.id, part.id, it) }
+            put("idle", "off")
+            return
+        }
+        val last = model.nightLights.last(device.id, part.id)
+        val color = listOf(last?.at("color")?.asText, text("color")).firstOrNull { it != null && Catalog.argb(it) != null } ?: Catalog.PINK
+        put("idle", buildJsonObject {
+            put("color", color)
+            put("brightness", last?.at("brightness")?.asInt?.coerceIn(1, 100) ?: 10)
+        })
+    }
+
     fun bool(setting: String) = value(setting).asBool ?: false
     fun int(setting: String) = value(setting).asInt ?: 0
     fun text(setting: String) = value(setting).asText ?: ""
@@ -167,7 +182,7 @@ fun PartPage(model: AppModel, id: String, partId: String, back: () -> Unit) {
         }
         val its = PartSetter(model, device, part)
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            AppliedLine(model, device, light = kind == PartKind.Light)
+            AppliedLine(model, device)
             when (kind) {
                 PartKind.Light -> LightPage(its)
                 PartKind.Sound -> SoundPage(its)
@@ -179,21 +194,20 @@ fun PartPage(model: AppModel, id: String, partId: String, back: () -> Unit) {
             }
         }
         if (kind != PartKind.Button) {
-            WideButton(tr("Проверить"), { scope.launch { model.preview(model.devices.firstOrNull { it.id == id } ?: device) } },
+            WideButton(tr("Пробное сердечко"), { scope.launch { model.preview(model.devices.firstOrNull { it.id == id } ?: device) } },
                 icon = Icons.Filled.Favorite, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 12.dp))
         }
     }
 }
 
-/** «Уже светится так», or that the change waits for the device. */
+/** «Настройки применены», or that the change waits for the device. */
 @Composable
-fun AppliedLine(model: AppModel, device: Device, light: Boolean = false) {
+fun AppliedLine(model: AppModel, device: Device) {
     if (device.isApplied) {
         Row(Modifier.padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Check, null, tint = C.ok, modifier = Modifier.size(16.dp))
             Spacer(Modifier.width(8.dp))
-            Text(if (light) tr("«{name}» уже светится так", "name" to device.name) else tr("Устройство уже так настроено"),
-                color = C.ok, fontSize = 14.sp)
+            Text(tr("Настройки применены"), color = C.ok, fontSize = 14.sp)
         }
     } else {
         val reachable = if (device.throughPhone) device.id in model.toys.near else device.online == true
@@ -239,10 +253,7 @@ private fun LightPage(its: PartSetter) {
         Group {
             Rows {
                 row {
-                    SwitchRow(tr("Ночник между сердечками"), level != null, { night ->
-                        val color = its.text("color").takeIf { Catalog.argb(it) != null } ?: Catalog.PINK
-                        its.put("idle", if (night) buildJsonObject { put("color", color); put("brightness", 10) } else JsonPrimitive("off"))
-                    }, tint = C.link)
+                    SwitchRow(tr("Ночник между сердечками"), level != null, { its.switchNight(it) }, tint = C.link)
                 }
                 if (level != null) {
                     row { ColorRow(tr("Цвет ночника"), idle.at("color").asText ?: Catalog.PINK) { its.putNight("color", JsonPrimitive(it)) } }
@@ -487,21 +498,18 @@ fun Chips(options: List<String>, picked: String, name: (String) -> String, pick:
     }
 }
 
-/** A slider with its name and, for brightness and the like, the percent. Under a name too long for one line with it. */
-@OptIn(ExperimentalLayoutApi::class)
+/** A slider as wide as the row; above it its name and, for brightness and the like, the percent. */
 @Composable
 fun LevelRow(title: String, value: Int, range: IntRange, percent: Boolean = false, set: (Int) -> Unit) {
-    FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(title, color = C.ink, fontSize = 16.sp, modifier = Modifier.align(Alignment.CenterVertically))
-        Row(Modifier.weight(1f).widthIn(min = 150.dp), verticalAlignment = Alignment.CenterVertically) {
-            Slider(value.coerceIn(range).toFloat(), { set(Math.round(it).coerceIn(range)) },
-                valueRange = range.first.toFloat()..range.last.toFloat(),
-                colors = SliderDefaults.colors(thumbColor = C.link, activeTrackColor = C.link, inactiveTrackColor = C.well),
-                modifier = Modifier.weight(1f).semantics { contentDescription = title })
-            if (percent) {
-                Text("$value%", color = C.muted, fontSize = 15.sp, modifier = Modifier.width(48.dp), textAlign = androidx.compose.ui.text.style.TextAlign.End)
-            }
+    Column(Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 4.dp)) {
+        Row {
+            Text(title, color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
+            if (percent) Text("$value%", color = C.muted, fontSize = 15.sp, modifier = Modifier.padding(start = 12.dp))
         }
+        Slider(value.coerceIn(range).toFloat(), { set(Math.round(it).coerceIn(range)) },
+            valueRange = range.first.toFloat()..range.last.toFloat(),
+            colors = SliderDefaults.colors(thumbColor = C.link, activeTrackColor = C.link, inactiveTrackColor = C.well),
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = title })
     }
 }
 

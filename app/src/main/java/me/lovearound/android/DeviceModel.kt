@@ -2,6 +2,7 @@ package me.lovearound.android
 
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
@@ -13,7 +14,7 @@ import kotlinx.serialization.json.put
 import java.time.Instant
 import java.util.UUID
 
-// Device protocol v1 on the model: values and «Проверить», the steps of a
+// Device protocol v1 on the model: values and «Пробное сердечко», the steps of a
 // setup over Bluetooth, and the Bluetooth-only toys this phone talks for.
 // The iPhone app's DeviceModel.swift.
 
@@ -32,6 +33,8 @@ fun AppModel.setValue(id: String, part: DevicePart, setting: String, value: Json
         return
     }
     unsaved.change(id, part.id, setting, value)
+    // What the device has confirmed is no longer what the page shows.
+    devices = devices.map { if (it.id == id) it.copy(applied = null) else it }
     sendValues(id, 600)
 }
 
@@ -82,7 +85,7 @@ suspend fun AppModel.flushValues(id: String) {
     }
 }
 
-/** «Проверить»: a heart on that one device, as it is set now. */
+/** «Пробное сердечко»: a heart on that one device, as it is set now. */
 suspend fun AppModel.preview(device: Device) {
     if (demo != null) {
         show(tr("Сердечко ушло на устройство"))
@@ -90,6 +93,13 @@ suspend fun AppModel.preview(device: Device) {
     }
     valueWaits.remove(device.id)?.cancel()
     flushValues(device.id)
+    // A save may be on its way, with newer changes behind it: the heart goes after them all.
+    withTimeoutOrNull(8000) { while (unsaved.has(device.id)) delay(100) }
+    if (unsaved.has(device.id)) {
+        show(tr("Не получилось, попробуй ещё раз"), failed = true)
+        return
+    }
+    if (devices.none { it.id == device.id }) return
     if (device.throughPhone) {
         // The server can't reach a toy: this phone shows it itself.
         if (toys.send(buildJsonObject { put("type", "preview") }, device.id)) show(tr("Сердечко ушло на устройство"))
@@ -360,7 +370,8 @@ private fun AppModel.toySaid(id: String, about: JsonObject) {
 private fun AppModel.toyApplied(id: String, rev: String) {
     val device = devices.firstOrNull { it.id == id } ?: return
     if (device.applied == rev) return
-    devices = devices.map { if (it.id == id) it.copy(applied = rev) else it }
+    // With a change not saved yet, it has only what was before it.
+    devices = devices.map { if (it.id == id) it.copy(applied = rev.takeIf { !unsaved.has(id) }) else it }
     if (demo != null) return
     scope.launch { runCatching { api.postToyState(id, rev, device.battery) } }
 }
