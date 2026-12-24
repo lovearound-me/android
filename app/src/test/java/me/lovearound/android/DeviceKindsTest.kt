@@ -1,5 +1,6 @@
 package me.lovearound.android
 
+import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -69,6 +70,14 @@ class DeviceKindsTest {
         val unknown = sections(device("fridge"))
         assertTrue(CardSection.Who in unknown && CardSection.Name in unknown)
         assertFalse(CardSection.Receive in unknown)
+    }
+
+    @Test fun whoIsInTheListIsOnEveryDeviceThatCanUseIt() {
+        fun shows(link: String?, parts: String? = null) = CardSection.Book in sections(device("lamp").copy(
+            link = link, about = parts?.let { DeviceAbout.from(Json.parseToJsonElement("""{"parts":[$it]}""")) }))
+        assertTrue(shows(null) && shows("server", """{"kind":"light"}"""))
+        assertTrue(shows("phone", """{"kind":"screen"}""") && shows("phone", """{"kind":"button","targets":["favorites"]}"""))
+        assertFalse(shows("phone", """{"kind":"light"},{"kind":"button"}""") || shows("phone"))
     }
 
     @Test fun removalIsWordedByKind() {

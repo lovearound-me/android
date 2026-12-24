@@ -231,6 +231,7 @@ class WatchModel(private val context: Context, val demo: WatchDemo?) {
         val me = try { WatchApi(session.token).me() } catch (e: Exception) { return }
         capabilities = me.capabilities
         receiving = me.receives
+        sendingOff = "send" !in me.capabilities
     }
 
     /** «Получать сердечки»: the same as «Принимает» in the watch's card on the phone. */
@@ -308,20 +309,19 @@ class WatchModel(private val context: Context, val demo: WatchDemo?) {
         if (demo != null) return
         scope.launch {
             loadReceiving()
+            // The watch shows people only to send to them.
+            if (sendingOff) {
+                contacts = emptyList(); loaded = true
+                WidgetData.save(context, emptyList())
+            }
             try {
-                contacts = WatchApi(session.token).contacts()
+                val people = WatchApi(session.token).contacts()
+                contacts = if (sendingOff) emptyList() else people
                 loaded = true
-                sendingOff = false
                 WidgetData.save(context, WidgetData.from(contacts))
             } catch (e: ApiError) {
-                when {
-                    e.sessionGone -> signOut(tr("Часы отключены в «Устройствах». Войди снова."))
-                    e.switchedOff -> {
-                        contacts = emptyList(); loaded = true; sendingOff = true
-                        WidgetData.save(context, emptyList())
-                    }
-                    // Offline: keep what is on screen and try on the next refresh.
-                }
+                // Offline: keep what is on screen and try on the next refresh.
+                if (e.sessionGone) signOut(tr("Часы отключены в «Устройствах». Войди снова."))
             }
         }
     }

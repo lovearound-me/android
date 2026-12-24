@@ -767,7 +767,7 @@ private fun ConfirmStep(flow: ConnectFlow, back: () -> Unit) {
             Group(header = tr("Оно хочет"), footer = tr("Потом это можно только сузить в карточке устройства.")) {
                 val rows = listOfNotNull(
                     (tr("Получать сердечки") to tr("Отзывается, когда о тебе думают")).takeIf { "receive" in wants },
-                    (tr("Отправлять сердечки") to tr("По кнопке. Увидит имена близких из твоей книги")).takeIf { "send" in wants })
+                    (tr("Отправлять сердечки") to tr("По кнопке")).takeIf { "send" in wants })
                 rows.forEachIndexed { i, (title, sub) ->
                     if (i > 0) RowDivider()
                     GroupRow {

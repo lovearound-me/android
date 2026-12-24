@@ -585,11 +585,7 @@ private fun DeviceDoesPage(model: AppModel, id: String, back: () -> Unit) {
             if (on) caps += capability else caps -= capability
             scope.launch { model.changeDevice(id, DeviceChange(capabilities = caps.sorted())) }
         }
-        val sendNote = when {
-            !device.may("send") -> tr("Не просило при подключении")
-            device.sends -> tr("Для этого видит твоих людей")
-            else -> tr("Включишь — увидит твоих людей")
-        }
+        val sendNote = if (device.may("send")) null else tr("Не просило при подключении")
         Column(Modifier.padding(16.dp)) {
             Group(footer = if (device.paired) tr("Можно выключить то, что устройство просило при подключении, и включить обратно. Выключишь всё — оно останется в аккаунте, но ничего не будет делать.")
             else tr("Своей плате можно включить что угодно. Выключишь всё — она останется в аккаунте, но ничего не будет делать.")) {
@@ -760,9 +756,9 @@ fun PairScreen(model: AppModel, initial: String, dismiss: () -> Unit = { model.p
         val receives = "receive" in caps
         val sends = "send" in caps
         return when {
-            receives && sends -> listOf(tr("увидит твоих людей"), tr("будет отправлять и получать сигналы"))
-            sends -> listOf(tr("увидит твоих людей"), tr("будет отправлять сигналы, получать не будет"))
-            else -> listOf(tr("будет получать сигналы"), tr("людей не увидит, отправлять не сможет"))
+            receives && sends -> listOf(tr("будет отправлять и получать сигналы"))
+            sends -> listOf(tr("будет отправлять сигналы, получать не будет"))
+            else -> listOf(tr("будет получать сигналы"))
         }
     }
 

@@ -263,6 +263,12 @@ fun Device.value(part: DevicePart, setting: String): JsonElement {
 /** What the owner set has reached the device. */
 val Device.isApplied: Boolean get() = rev != null && rev == applied
 
+/**
+ * Can use the list of people: a device with its own token reads it from the server, whether it
+ * sends or not; a toy behind a phone gets it for a screen or a button that cycles favorites.
+ */
+val Device.listsPeople: Boolean get() = !throughPhone || about?.parts.orEmpty().any { it.needsContacts }
+
 /** The people its own list shows. */
 fun Device.people(contacts: List<Contact>): List<Contact> = when (val book = book ?: DeviceBook.All) {
     DeviceBook.All -> contacts

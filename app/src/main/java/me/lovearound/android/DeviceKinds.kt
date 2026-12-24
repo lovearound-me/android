@@ -95,7 +95,7 @@ fun sections(device: Device): List<CardSection> {
     return buildList {
         if (about != null && about.shownParts.isNotEmpty()) add(CardSection.Parts)
         add(CardSection.Who)
-        if (device.isWatch || (about != null && device.may("send"))) add(CardSection.Book)
+        if (device.listsPeople) add(CardSection.Book)
         add(CardSection.Does)
         add(CardSection.Name)
         if (device.bluetoothSetup) add(CardSection.Link)
