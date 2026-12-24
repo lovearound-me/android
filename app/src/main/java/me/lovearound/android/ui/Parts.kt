@@ -235,9 +235,9 @@ private fun LightPage(its: PartSetter) {
             row { SwitchRow(tr("Светиться на сердечко"), on, { its.put("on", it) }, tint = C.link) }
             if (on) {
                 val effects = its.part.effects?.takeIf { its.has("effect") && it.isNotEmpty() }
-                if (effects != null) row { Chips(effects, its.text("effect"), Catalog::effect) { its.put("effect", it) } }
-                // A rainbow has its own colors: none to pick.
-                if (its.has("color") && (effects == null || Catalog.usesColor(its.text("effect")))) {
+                if (effects != null) row { Chips(effects, its.text("effect"), { Catalog.effect(it, its.part) }) { its.put("effect", it) } }
+                // A rainbow, or an effect the device says so of, has its own colors: none to pick.
+                if (its.has("color") && (effects == null || Catalog.usesColor(its.text("effect"), its.part))) {
                     row { ColorRow(tr("Цвет"), its.text("color"), random = true) { its.put("color", it) } }
                 }
                 if (its.has("brightness")) row { LevelRow(tr("Яркость"), its.int("brightness"), 1..100, percent = true) { its.put("brightness", it) } }
@@ -363,7 +363,7 @@ private fun ScreenPage(its: PartSetter) {
         Group(header = tr("Когда приходит сердечко")) {
             Rows {
                 if (its.has("brightness")) row { LevelRow(tr("Яркость"), its.int("brightness"), 1..100, percent = true) { its.put("brightness", it) } }
-                if (effects != null) row { Chips(effects, its.text("effect"), Catalog::effect) { its.put("effect", it) } }
+                if (effects != null) row { Chips(effects, its.text("effect"), { Catalog.effect(it, its.part) }) { its.put("effect", it) } }
             }
         }
     }

@@ -163,9 +163,14 @@ data class DevicePart(
     val melodies: List<String>? = null,
     val leds: Int? = null,
     val targets: List<String>? = null,
+    /** What it says of its effects (`effect_info`): by the effect's word. */
+    val effectInfo: Map<String, EffectInfo> = emptyMap(),
 ) {
     fun has(setting: String): Boolean = setting in settings
 }
+
+/** Of one effect: what the device calls it, and whether it shows the color picked. */
+data class EffectInfo(val name: String? = null, val color: Boolean = true)
 
 /** What a device is made of, as it said itself. */
 @Serializable(with = DeviceAboutSerializer::class)
@@ -194,6 +199,12 @@ data class DeviceAbout(
                 put("kind", part.kind)
                 put("settings", JsonArray(part.settings.map { s -> JsonPrimitive(s) }))
                 part.effects?.let { put("effects", JsonArray(it.map { e -> JsonPrimitive(e) })) }
+                if (part.effectInfo.isNotEmpty()) put("effect_info", JsonObject(part.effectInfo.mapValues { (_, info) ->
+                    buildJsonObject {
+                        info.name?.let { put("name", it) }
+                        if (!info.color) put("color", false)
+                    }
+                }))
                 part.melodies?.let { put("melodies", JsonArray(it.map { m -> JsonPrimitive(m) })) }
                 part.targets?.let { put("targets", JsonArray(it.map { t -> JsonPrimitive(t) })) }
                 part.leds?.let { put("leds", it) }
@@ -208,7 +219,10 @@ data class DeviceAbout(
             val parts = (fields["parts"] as? JsonArray).orEmpty().mapNotNull { part ->
                 val kind = part.at("kind").asText ?: return@mapNotNull null
                 DevicePart(part.at("id").asText ?: kind, kind, part.at("settings").texts() ?: emptyList(),
-                    part.at("effects").texts(), part.at("melodies").texts(), part.at("leds").asInt, part.at("targets").texts())
+                    part.at("effects").texts(), part.at("melodies").texts(), part.at("leds").asInt, part.at("targets").texts(),
+                    (part.at("effect_info") as? JsonObject).orEmpty().mapValues { (_, info) ->
+                        EffectInfo(info.at("name").asText?.trim()?.takeIf { it.isNotEmpty() }, info.at("color").asBool ?: true)
+                    })
             }
             return DeviceAbout(fields["proto"].asInt ?: 1, fields["model"].asText, fields["firmware"].asText,
                 fields["wants"].texts(), fields["links"].texts(), parts)

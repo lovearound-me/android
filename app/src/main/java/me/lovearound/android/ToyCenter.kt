@@ -183,7 +183,7 @@ class ToyCenter(context: Context, val demo: Boolean) {
             put("wants", DemoBoardLink.texts("receive"))
             put("parts", kotlinx.serialization.json.JsonArray(listOf(
                 buildJsonObject { put("id", "buzz"); put("kind", "vibration"); put("settings", DemoBoardLink.texts("on", "strength", "pattern")) },
-                buildJsonObject { put("id", "led"); put("kind", "light"); put("settings", DemoBoardLink.texts("on", "color", "duration")) },
+                buildJsonObject { put("id", "led"); put("kind", "light"); put("settings", DemoBoardLink.texts("on", "color")) },
             )))
         }
 

@@ -68,7 +68,7 @@ class Demo(val name: String) {
             about = DeviceAbout.from(DemoBoardLink.about), rev = "demo0",
             values = mapOf(
                 "ring" to mapOf("on" to v(true), "color" to v("#E86A9A"), "brightness" to v(60), "effect" to v("heartbeat"),
-                    "speed" to v(50), "duration" to v(3), "idle" to v("off")),
+                    "idle" to v("off")),
                 "beep" to mapOf("on" to v(false), "volume" to v(40), "melody" to v("short")),
                 "btn" to mapOf("press" to obj("anyone" to v(true)), "long_press" to obj("contact" to v("2")),
                     "double_press" to JsonNull, "confirm" to v(true))),
@@ -81,7 +81,7 @@ class Demo(val name: String) {
             about = DeviceAbout.from(ToyCenter.demoToyAbout), rev = "demo0",
             values = mapOf(
                 "buzz" to mapOf("on" to v(true), "strength" to v(60), "pattern" to v("heartbeat")),
-                "led" to mapOf("on" to v(true), "color" to v("random"), "duration" to v(3))),
+                "led" to mapOf("on" to v(true), "color" to v("random"))),
             applied = "demo0", battery = 64)
 
         /** The made-up devices with the two that say what they are made of. */

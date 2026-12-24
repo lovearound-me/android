@@ -80,8 +80,8 @@ object Catalog {
         return lower(Palette.all[i].name)
     }
 
-    /** Names from the catalog are translated; a device's own are shown raw. */
-    fun effect(name: String): String = when (name) {
+    /** Names from the catalog are translated; a device's own are as it calls them, else its bare word. */
+    fun effect(name: String, part: DevicePart): String = when (name) {
         "glow" -> tr("Вспышка")
         "pulse" -> tr("Пульс")
         "heartbeat" -> tr("Сердцебиение")
@@ -90,11 +90,11 @@ object Catalog {
         "fill" -> tr("Заливка")
         "sparkle" -> tr("Искры")
         "rainbow" -> tr("Радуга")
-        else -> name
+        else -> part.effectInfo[name]?.name ?: name
     }
 
     /** Whether an effect shows the color the person picked. */
-    fun usesColor(effect: String) = effect != "rainbow"
+    fun usesColor(effect: String, part: DevicePart) = effect != "rainbow" && part.effectInfo[effect]?.color != false
 
     fun melody(name: String): String = when (name) {
         "short" -> tr("Короткая")
@@ -146,8 +146,7 @@ object Catalog {
         (kind == PartKind.Light || kind == PartKind.Screen) && setting == "brightness" -> JsonPrimitive(60)
         (kind == PartKind.Light || kind == PartKind.Screen) && setting == "effect" ->
             part.effects?.firstOrNull()?.let { JsonPrimitive(it) } ?: JsonNull
-        (kind == PartKind.Light || kind == PartKind.Motion) && setting == "speed" -> JsonPrimitive(50)
-        kind == PartKind.Light && setting == "duration" -> JsonPrimitive(3)
+        kind == PartKind.Motion && setting == "speed" -> JsonPrimitive(50)
         kind == PartKind.Light && setting == "idle" -> JsonPrimitive("off")
         kind == PartKind.Light && setting == "auto_brightness" -> JsonPrimitive(false)
         kind == PartKind.Sound && setting == "volume" -> JsonPrimitive(50)
@@ -173,10 +172,9 @@ object Catalog {
         val bits = mutableListOf<String>()
         when (kind) {
             PartKind.Light -> {
-                if (part.has("color") && !(part.has("effect") && value("effect").asText?.let(::usesColor) == false)) value("color").asText?.let { bits += colorName(it) }
-                if (part.has("effect")) value("effect").asText?.let { bits += lower(effect(it)) }
+                if (part.has("color") && !(part.has("effect") && value("effect").asText?.let { usesColor(it, part) } == false)) value("color").asText?.let { bits += colorName(it) }
+                if (part.has("effect")) value("effect").asText?.let { bits += if (part.effectInfo[it]?.name != null) effect(it, part) else lower(effect(it, part)) }
                 if (part.has("brightness")) value("brightness").asInt?.let { bits += "$it%" }
-                if (bits.size < 2 && part.has("duration")) value("duration").asInt?.let { bits += seconds(it) }
             }
             PartKind.Sound -> {
                 if (part.has("melody")) value("melody").asText?.let { bits += lower(melody(it)) }

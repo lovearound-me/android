@@ -277,7 +277,7 @@ class DemoBoardLink : BoardLink {
             put("parts", JsonArray(listOf(
                 buildJsonObject {
                     put("id", "ring"); put("kind", "light"); put("leds", 24)
-                    put("settings", texts("on", "color", "brightness", "effect", "speed", "duration", "idle"))
+                    put("settings", texts("on", "color", "brightness", "effect", "idle"))
                     put("effects", texts("glow", "heartbeat", "wave", "sparkle", "rainbow"))
                 },
                 buildJsonObject {

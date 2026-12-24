@@ -110,6 +110,23 @@ class DevicePartsTest {
         assertEquals(60, set.with("ring", "brightness", JsonNull).value(part, "brightness").asInt)
     }
 
+    /** Its own effects by the names it gives them, whatever else it says. */
+    @Test fun aDeviceNamesItsOwnEffects() {
+        val about = device("""{"id":"d","name":"Ring","capabilities":["receive"],"about":{"proto":1,"parts":[
+            {"kind":"light","settings":["on","color","effect"],"effects":["glow","fireflies","aurora","storm","rainbow"],
+             "effect_info":{"fireflies":{"name":"Светлячки"},"aurora":{"name":"Aurora Borealis","color":false},"glow":{"name":"X"},"storm":7}}]}}""").about!!
+        val part = about.parts[0]
+        assertEquals(listOf("Вспышка", "Светлячки", "Aurora Borealis", "storm", "Радуга"), part.effects!!.map { Catalog.effect(it, part) })
+        assertEquals(listOf("glow", "fireflies", "storm"), part.effects!!.filter { Catalog.usesColor(it, part) })
+        val aurora = Device("d", null, "Ring", listOf("receive")).with("light", "effect", JsonPrimitive("aurora"))
+        assertEquals("Aurora Borealis", Catalog.summary(part, aurora, emptyList()))
+        // Kept with the list on the phone.
+        assertEquals("Aurora Borealis", DeviceAbout.from(about.toJson()).parts[0].effectInfo["aurora"]!!.name)
+        assertFalse(DeviceAbout.from(about.toJson()).parts[0].effectInfo["aurora"]!!.color)
+        assertTrue(device("""{"id":"d","name":"R","capabilities":[],"about":{"proto":1,"parts":[{"kind":"light","effect_info":[1]}]}}""")
+            .about!!.parts[0].effectInfo.isEmpty())
+    }
+
     @Test fun aPartsLineOnTheCard() {
         val ring = Demo.ring()
         val parts = ring.about!!.shownParts
@@ -121,7 +138,7 @@ class DevicePartsTest {
         assertEquals("кому-нибудь · долго: человеку", Catalog.summary(parts[2], ring, emptyList()))
         val band = Demo.band()
         assertEquals("сердцебиение · 60%", Catalog.summary(band.about!!.shownParts[0], band, people))
-        assertEquals("случайный цвет · 3 с", Catalog.summary(band.about!!.shownParts[1], band, people))
+        assertEquals("случайный цвет", Catalog.summary(band.about!!.shownParts[1], band, people))
     }
 
     @Test fun buttonTargets() {
