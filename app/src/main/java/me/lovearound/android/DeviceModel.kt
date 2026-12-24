@@ -33,8 +33,10 @@ fun AppModel.setValue(id: String, part: DevicePart, setting: String, value: Json
         return
     }
     unsaved.change(id, part.id, setting, value)
-    // What the device has confirmed is no longer what the page shows.
-    devices = devices.map { if (it.id == id) it.copy(applied = null) else it }
+    // What the page shows is no longer what the server has or the device
+    // confirmed: without a `rev` it goes to no toy, also after a refusal or a
+    // restart, until the server's own values are read.
+    devices = devices.map { if (it.id == id) it.copy(rev = null, applied = null) else it }
     sendValues(id, 600)
 }
 
@@ -60,7 +62,13 @@ suspend fun AppModel.flushValues(id: String) {
         val answer = api.setDeviceValues(id, sending)
         // Signed out or removed meanwhile: the answer is about nothing here.
         if (unsaved.isOver(mark) || devices.none { it.id == id }) return
+        val stale = unsaved.isStale(id, mark)
         unsaved.saved(id)
+        if (stale) {
+            // The card's other fields may be older than a change to them saved meanwhile: the list knows.
+            scope.launch { loadDevices() }
+            return
+        }
         // What changed meanwhile stays on top of the server's answer.
         val updated = unsaved.settled(answer)
         replace(updated)
@@ -91,10 +99,14 @@ suspend fun AppModel.preview(device: Device) {
         show(tr("Сердечко ушло на устройство"))
         return
     }
+    val mark = unsaved.mark()
+    val refusals = unsaved.refusals(device.id)
     valueWaits.remove(device.id)?.cancel()
-    flushValues(device.id)
-    // A save may be on its way, with newer changes behind it: the heart goes after them all.
+    // The heart goes after every change, the one on its way and those behind it, but not long after the tap.
+    scope.launch { flushValues(device.id) }
     withTimeoutOrNull(8000) { while (unsaved.has(device.id)) delay(100) }
+    // Not as the page showed it: the refusal has said so itself.
+    if (unsaved.isOver(mark) || unsaved.refusals(device.id) != refusals) return
     if (unsaved.has(device.id)) {
         show(tr("Не получилось, попробуй ещё раз"), failed = true)
         return
@@ -360,9 +372,12 @@ private fun AppModel.toySaid(id: String, about: JsonObject) {
     if (demo != null || !signedIn) return
     if (canonical(about) == kept("toyAbout")[id]) return
     scope.launch {
+        val mark = unsaved.mark()
         val settings = runCatching { api.putToyAbout(id, about) }.getOrNull() ?: return@launch
+        if (unsaved.isOver(mark)) return@launch
         keepToyAbout(id, about)
-        if (settings.isNotEmpty()) toys.send(settings, id)
+        // A change saved or made meanwhile is newer than this answer, and goes to the toy itself.
+        if (settings.isNotEmpty() && !unsaved.isStale(id, mark) && !unsaved.has(id)) toys.send(settings, id)
         loadDevices()
     }
 }

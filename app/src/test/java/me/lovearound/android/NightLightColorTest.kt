@@ -214,7 +214,7 @@ class NightLightColorTest {
     @Test fun aColorOutsideTheTwelveIsShownAndNoneIsMarked() {
         open("#00FF00")
         row.performScrollTo().performClick()
-        row.assert(SemanticsMatcher.keyNotDefined(SemanticsProperties.ContentDescription))
+        row.assertContentDescriptionEquals("#00FF00")
         val pixels = row.performScrollTo().pixels()
         assertTrue((0 until pixels.width).any { pixels.getPixel(it, pixels.height / 2) == Color.GREEN })
         assertEquals(emptyList<String>(), Palette.all.map { it.name }.filter { swatches(it)[0].marked() })

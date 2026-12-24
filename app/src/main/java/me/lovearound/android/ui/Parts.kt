@@ -280,7 +280,7 @@ private fun ColorRow(title: String, color: String, random: Boolean = false, set:
     }, onClick = { open = !open }) {
         Text(title, color = C.ink, fontSize = 16.sp, modifier = Modifier.weight(1f))
         Spacer(Modifier.width(12.dp))
-        val name = if (any) tr("Случайный цвет") else index?.let { Palette.all[it].name }
+        val name = if (any) tr("Случайный цвет") else index?.let { Palette.all[it].name } ?: color.takeIf { Catalog.argb(it) != null }
         val dot = Modifier.size(22.dp).clip(CircleShape).semantics { if (name != null) contentDescription = name }
         Box(if (any) dot.background(anyColor) else dot.background(Color(Catalog.argb(color) ?: Palette.all[1].argb)))
         Spacer(Modifier.width(8.dp))

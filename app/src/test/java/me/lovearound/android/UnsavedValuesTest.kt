@@ -18,6 +18,8 @@ class UnsavedValuesTest {
             put("color", JsonPrimitive("#E86A9A"))
             brightness?.let { put("brightness", JsonPrimitive(it)) }
         }))
+    /** Not the server's values yet: no `rev`, so they go to no toy. */
+    private fun unconfirmed(brightness: Int?) = lamp(brightness).copy(rev = null)
     private fun set(value: Int) = unsaved.change("d1", "ring", "brightness", JsonPrimitive(value))
     private fun got(answer: Device) = unsaved.settled(answer)
     private fun save(value: Int) { set(value); unsaved.take("d1"); unsaved.saved("d1") }
@@ -25,11 +27,11 @@ class UnsavedValuesTest {
     @Test fun aListKeepsWhatWaitsAndWhatIsOnItsWay() {
         assertEquals(lamp(50), got(lamp(50)))
         set(20)
-        assertEquals(lamp(20), got(lamp(50)))
+        assertEquals(unconfirmed(20), got(lamp(50)))
         unsaved.take("d1")
-        assertEquals(lamp(20), got(lamp(50)))
+        assertEquals(unconfirmed(20), got(lamp(50)))
         set(30)
-        assertEquals(lamp(30), got(lamp(50)))
+        assertEquals(unconfirmed(30), got(lamp(50)))
         // Another device, and other settings of this one, are the server's.
         assertEquals(lamp(50).copy(id = "d2"), got(lamp(50).copy(id = "d2")))
         assertEquals("Ночник", got(lamp(50, name = "Ночник")).name)
@@ -50,7 +52,7 @@ class UnsavedValuesTest {
     @Test fun nullOnItsWayStaysTheDefault() {
         unsaved.change("d1", "ring", "brightness", JsonNull)
         unsaved.take("d1")
-        assertEquals(lamp(null), got(lamp(50)))
+        assertEquals(unconfirmed(null), got(lamp(50)))
     }
 
     /** Read before the save, come after it: asked for again. */
@@ -107,6 +109,24 @@ class UnsavedValuesTest {
         unsaved.refused("d1")
         assertEquals(lamp(50), got(lamp(50)))
         assertFalse(unsaved.has("d1"))
+    }
+
+    @Test fun aRefusalIsCountedOnceAndASaveIsNone() {
+        save(20)
+        unsaved.refused("d1")
+        assertEquals(0, unsaved.refusals("d1"))
+        set(30)
+        unsaved.take("d1")
+        unsaved.refused("d1")
+        unsaved.refused("d1")
+        assertEquals(1, unsaved.refusals("d1"))
+    }
+
+    @Test fun anAnswerAskedForBeforeTheCardWasEditedIsStale() {
+        val before = unsaved.mark()
+        unsaved.edited("d1")
+        assertTrue(unsaved.isStale("d1", before))
+        assertFalse(unsaved.isStale("d1", unsaved.mark()))
     }
 
     @Test fun oneRequestAtATimeAndARetryTakesTheNewer() {

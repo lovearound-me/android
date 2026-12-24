@@ -1052,6 +1052,7 @@ class AppModel(
                 scope.launch { loadDevices() }
                 return true
             }
+            unsaved.edited(id)
             val updated = unsaved.settled(answer)
             devices = devices.map { if (it.id == id) updated else it }
             // This phone's own card: its switches here follow.

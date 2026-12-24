@@ -14,6 +14,9 @@ internal class UnsavedValues {
     /** Counts the saves the server took: an answer asked for before one may be older than it. */
     private val saves = mutableMapOf<String, Int>()
 
+    /** Counts the saves the server refused. */
+    private val refusals = mutableMapOf<String, Int>()
+
     /** Counts the sign-outs: an answer asked for before one is nobody's. */
     private var session = 0
 
@@ -38,10 +41,17 @@ internal class UnsavedValues {
         if (sending.remove(id) != null) saves[id] = (saves[id] ?: 0) + 1
     }
 
+    /** The card was changed on the server otherwise (its name, what it may do): an answer asked for before is older. */
+    fun edited(id: String) {
+        saves[id] = (saves[id] ?: 0) + 1
+    }
+
     /** The server said no: the values are forgotten. */
     fun refused(id: String) {
-        sending.remove(id)
+        if (sending.remove(id) != null) refusals[id] = refusals(id) + 1
     }
+
+    fun refusals(id: String) = refusals[id] ?: 0
 
     /** To be sent again, with anything newer on top. */
     fun retry(id: String) {
@@ -79,9 +89,12 @@ internal class UnsavedValues {
         return null
     }
 
-    /** The server's `answer` with what was changed here since: no device has that yet. */
+    /**
+     * The server's `answer` with what was changed here since: no device has that
+     * yet, and the server gave it no `rev`. Without one the values go to no toy.
+     */
     fun settled(answer: Device): Device =
-        if (has(answer.id)) onTop(onTop(answer, sending[answer.id]), waiting[answer.id]).copy(applied = null) else answer
+        if (has(answer.id)) onTop(onTop(answer, sending[answer.id]), waiting[answer.id]).copy(rev = null, applied = null) else answer
 
     private fun onTop(device: Device, values: PartValues?): Device {
         var out = device
@@ -95,6 +108,7 @@ internal class UnsavedValues {
         waiting.clear()
         sending.clear()
         saves.clear()
+        refusals.clear()
         session += 1
     }
 
