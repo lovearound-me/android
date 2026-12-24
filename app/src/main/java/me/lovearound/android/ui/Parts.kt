@@ -77,7 +77,6 @@ import me.lovearound.android.ButtonTarget
 import me.lovearound.android.Catalog
 import me.lovearound.android.Contact
 import me.lovearound.android.Device
-import me.lovearound.android.DeviceBook
 import me.lovearound.android.DeviceChange
 import me.lovearound.android.DevicePart
 import me.lovearound.android.Palette
@@ -90,7 +89,6 @@ import me.lovearound.android.at
 import me.lovearound.android.isApplied
 import me.lovearound.android.cyclesFavorites
 import me.lovearound.android.known
-import me.lovearound.android.people
 import me.lovearound.android.preview
 import me.lovearound.android.setValue
 import me.lovearound.android.shownParts
@@ -402,12 +400,12 @@ private fun ScreenPage(its: PartSetter) {
  */
 @Composable
 private fun ButtonPage(its: PartSetter) {
-    val people = its.device.people(its.model.contacts)
+    val people = its.model.contacts
     val gestures = listOf("press" to tr("Короткое нажатие"), "long_press" to tr("Долгое нажатие"), "double_press" to tr("Двойное нажатие"))
         .filter { its.has(it.first) }
     val sends = its.device.sends
     val note = if (!sends) tr("Сейчас устройство не отправляет сердечки. Включить можно в «Что делает».")
-    else tr("Выбрать можно из тех, кто в списке устройства («Кто в списке»).")
+    else null
     for ((gesture, title) in gestures) {
         val target = ButtonTarget.of(its.value(gesture))
         Group(header = title, footer = if (gesture == gestures.last().first) note else null) {
@@ -534,52 +532,6 @@ fun StepRow(title: String, value: Int, range: IntRange, text: (Int) -> String, s
                 .clickable(enabled = can, role = Role.Button) { set(next) }
                 .semantics { contentDescription = "$title $label" }, contentAlignment = Alignment.Center) {
                 Icon(icon, null, tint = if (can) C.ink else C.faint.copy(alpha = 0.5f), modifier = Modifier.size(18.dp))
-            }
-        }
-    }
-}
-
-/** «все из книги», «близкие», «выбранные: 3». */
-fun bookLine(device: Device): String = when (val book = device.book ?: DeviceBook.All) {
-    DeviceBook.All -> tr("все из книги")
-    DeviceBook.Close -> tr("близкие")
-    is DeviceBook.Chosen -> tr("выбранные: {n}", "n" to book.ids.size.toString())
-}
-
-/**
- * «Кто в списке»: the people the device itself sees, for its screen and
- * its button. Only a filter of what it is shown.
- */
-@Composable
-fun DeviceBookPage(model: AppModel, id: String, back: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    val device = model.devices.firstOrNull { it.id == id }
-    fun save(book: DeviceBook) { scope.launch { model.changeDevice(id, DeviceChange(book = book)) } }
-    Column(Modifier.fillMaxSize().background(C.paper)) {
-        PageBar(tr("Кто в списке"), back)
-        if (device == null) return@Column
-        val book = device.book ?: DeviceBook.All
-        Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp).navigationBarsPadding(), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-            Group(footer = tr("Этих людей устройство видит: может показать их на экране и отправить им сердечко по кнопке. Остальных оно не знает.")) {
-                CheckRow(tr("Все из книги"), book == DeviceBook.All, { save(DeviceBook.All) })
-                RowDivider()
-                CheckRow(tr("Только близкие"), book == DeviceBook.Close, { save(DeviceBook.Close) })
-                RowDivider()
-                CheckRow(tr("Выбранные"), book is DeviceBook.Chosen, {
-                    if (book !is DeviceBook.Chosen) save(DeviceBook.Chosen(model.closeContacts.map { it.id }))
-                })
-            }
-            if (book is DeviceBook.Chosen && model.contacts.isNotEmpty()) {
-                Group {
-                    model.contacts.forEachIndexed { i, contact ->
-                        if (i > 0) RowDivider()
-                        val on = contact.id in book.ids
-                        CheckRow(contact.label, on, { save(DeviceBook.Chosen(if (on) book.ids - contact.id else book.ids + contact.id)) }) {
-                            Box(Modifier.size(14.dp).clip(CircleShape).background(Palette.color(contact.color)))
-                            Spacer(Modifier.width(10.dp))
-                        }
-                    }
-                }
             }
         }
     }

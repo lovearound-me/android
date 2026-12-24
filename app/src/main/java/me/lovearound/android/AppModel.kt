@@ -1463,13 +1463,11 @@ data class DeviceChange(
     /** Set: `quietHours` (null turns them off). */
     val setsQuietHours: Boolean = false,
     val quietHours: QuietHours? = null,
-    val book: DeviceBook? = null,
     /** Set: `pausedUntil` (null ends the pause); a phone's only. */
     val setsPause: Boolean = false,
     val pausedUntil: Instant? = null,
 ) {
     fun body(): JsonObject = buildJsonObject {
-        book?.let { put("book", it.toJson()) }
         name?.let { put("name", it) }
         capabilities?.let { put("capabilities", kotlinx.serialization.json.JsonArray(it.map { c -> JsonPrimitive(c) })) }
         acceptAnyone?.let { put("accept_anyone", it) }
@@ -1482,7 +1480,6 @@ data class DeviceChange(
         capabilities = capabilities ?: device.capabilities,
         acceptAnyone = acceptAnyone ?: device.acceptAnyone,
         quietHours = if (setsQuietHours) quietHours else device.quietHours,
-        book = book ?: device.book,
         pausedUntil = if (setsPause) pausedUntil?.toString() else device.pausedUntil,
     )
 }

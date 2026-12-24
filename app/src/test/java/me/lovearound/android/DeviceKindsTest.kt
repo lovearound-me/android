@@ -66,18 +66,10 @@ class DeviceKindsTest {
         assertEquals(apps, sections(device("ios")))
         assertEquals(apps, sections(device("macos")))
         assertEquals(apps, sections(device("telegram")))
-        assertEquals(listOf(CardSection.Who, CardSection.Book, CardSection.Does, CardSection.Name), sections(device("wearos")))
+        assertEquals(listOf(CardSection.Who, CardSection.Does, CardSection.Name), sections(device("wearos")))
         val unknown = sections(device("fridge"))
         assertTrue(CardSection.Who in unknown && CardSection.Name in unknown)
         assertFalse(CardSection.Receive in unknown)
-    }
-
-    @Test fun whoIsInTheListIsOnEveryDeviceThatCanUseIt() {
-        fun shows(link: String?, parts: String? = null) = CardSection.Book in sections(device("lamp").copy(
-            link = link, about = parts?.let { DeviceAbout.from(Json.parseToJsonElement("""{"parts":[$it]}""")) }))
-        assertTrue(shows(null) && shows("server", """{"kind":"light"}"""))
-        assertTrue(shows("phone", """{"kind":"screen"}""") && shows("phone", """{"kind":"button","targets":["favorites"]}"""))
-        assertFalse(shows("phone", """{"kind":"light"},{"kind":"button"}""") || shows("phone"))
     }
 
     @Test fun removalIsWordedByKind() {

@@ -28,7 +28,6 @@ import androidx.compose.material.icons.automirrored.outlined.MenuBook
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Check
@@ -123,7 +122,7 @@ import java.time.ZoneId
 /**
  * The person's own devices: a watch, a lamp, a board, a toy. A device joins
  * through «Подключить устройство» (Connect.kt). Pages open on top, by path:
- * "<id>", "<id>/who", "<id>/does", "<id>/name", "<id>/book",
+ * "<id>", "<id>/who", "<id>/does", "<id>/name",
  * "<id>/part/<part id>", "new-board".
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -137,7 +136,6 @@ fun ToysScreen(model: AppModel) {
         when {
             element == "new-board" -> BoardPage(model, back)
             "/part/" in element -> PartPage(model, id, element.substringAfter("/part/"), back)
-            element.endsWith("/book") -> DeviceBookPage(model, id, back)
             element.endsWith("/who") -> DeviceWhoPage(model, id, back)
             element.endsWith("/does") -> DeviceDoesPage(model, id, back)
             element.endsWith("/name") -> DeviceNamePage(model, id, back)
@@ -358,10 +356,6 @@ private fun DeviceCardPage(model: AppModel, id: String, back: () -> Unit) {
                     SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), tr("как у этого телефона"), {}, enabled = false, trailing = {})
                 } else {
                     SettingsRow(Icons.Filled.Favorite, C.link, tr("Кто может достучаться"), reachLine(device), { model.toysPath = model.toysPath + "$id/who" })
-                }
-                if (CardSection.Book in sections(device)) {
-                    RowDivider()
-                    SettingsRow(Icons.Filled.Group, C.indigo, tr("Кто в списке"), bookLine(device), { model.toysPath = model.toysPath + "$id/book" })
                 }
                 RowDivider()
                 SettingsRow(Icons.Filled.SwapHoriz, C.ok, tr("Что делает"), doesLine(device), { model.toysPath = model.toysPath + "$id/does" })

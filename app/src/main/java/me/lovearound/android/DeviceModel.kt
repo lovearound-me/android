@@ -271,14 +271,13 @@ fun AppModel.writeSettings(device: Device) {
 }
 
 /**
- * A toy with a screen or a cycling button, sending or not, gets the people its
- * book shows, as the server would give them to a board: only when the list
- * changed. 40 at most, short labels: a message is 4 KB.
+ * A toy with a screen or a cycling button, sending or not, gets the
+ * whole book, as the server gives it to a board: only when the list changed. 40 at most, short labels: a message is 4 KB.
  */
 fun AppModel.writeContacts(device: Device) {
     if (!device.throughPhone || device.id !in toys.near) return
-    if (!device.listsPeople) return
-    writeToyContacts(device.id, device.people(contacts), toyContacts) { toys.send(it, device.id) }
+    if (device.about?.parts.orEmpty().none { it.needsContacts }) return
+    writeToyContacts(device.id, contacts, toyContacts) { toys.send(it, device.id) }
 }
 
 internal fun writeToyContacts(id: String, people: List<Contact>, cache: MutableMap<String, String>, send: (JsonObject) -> Boolean) {

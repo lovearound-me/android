@@ -43,7 +43,7 @@ Android 8 and newer.
 - **«Устройства»**: the account's devices and their cards. A device that
   says what it is made of (device protocol v1, lovearound.me/docs/devices)
   gets a row per part (light, sound, vibration, motion, a switch, a screen,
-  a button) with its settings, «Кто в списке» and «Проверить»
+  a button) with its settings and «Проверить»
   (`DeviceParts.kt`, `DeviceModel.kt`, `ui/Parts.kt`). «Подключить
   устройство» (`ui/Connect.kt`): nearby over Bluetooth, by six digits, or a
   board of one's own with its token.

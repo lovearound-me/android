@@ -22,7 +22,7 @@ class Demo(val name: String) {
         val names = listOf("signin", "home", "sent", "anyone", "empty", "signal", "paused", "offHere", "notifyOff", "hints", "noGoogle",
             "book", "contact", "add", "choose", "toys", "board", "pair", "device", "deviceWho", "deviceDoes",
             "deviceBoard", "connect", "nearby", "confirmBoard", "wifi", "connected", "toyNotice",
-            "deviceParts", "light", "button", "toy", "deviceBook", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
+            "deviceParts", "light", "button", "toy", "devicePhone", "deviceComputer", "deviceTelegram", "deviceWatch",
             "settings", "settingsAccount", "settingsWho", "notifyLook", "notifyIntro", "how", "start",
             "verify", "verifyNeeded", "settingsUnconfirmed")
 
@@ -64,7 +64,7 @@ class Demo(val name: String) {
         fun ring(id: String = "d4", name: String? = null) = Device(
             id, "custom", name ?: said("Кольцо в прихожей", "Ring in the hall"), listOf("receive", "send"),
             Instant.now().toString(), listOf("receive", "send"), acceptAnyone = true,
-            setup = "bluetooth", link = "server", tz = ZoneId.systemDefault().id, book = DeviceBook.Close, online = true,
+            setup = "bluetooth", link = "server", tz = ZoneId.systemDefault().id, online = true,
             about = DeviceAbout.from(DemoBoardLink.about), rev = "demo0",
             values = mapOf(
                 "ring" to mapOf("on" to v(true), "color" to v("#E86A9A"), "brightness" to v(60), "effect" to v("heartbeat"),
@@ -77,7 +77,7 @@ class Demo(val name: String) {
         /** A Bluetooth-only toy this phone talks for (ToyCenter.demoToyAbout). */
         fun band(id: String = "d5", name: String? = null) = Device(
             id, "toy", name ?: said("Браслет «Пульс»", "Pulse band"), listOf("receive"), null, listOf("receive"),
-            setup = "bluetooth", link = "phone", tz = ZoneId.systemDefault().id, book = DeviceBook.Close,
+            setup = "bluetooth", link = "phone", tz = ZoneId.systemDefault().id,
             about = DeviceAbout.from(ToyCenter.demoToyAbout), rev = "demo0",
             values = mapOf(
                 "buzz" to mapOf("on" to v(true), "strength" to v(60), "pattern" to v("heartbeat")),
@@ -155,10 +155,10 @@ class Demo(val name: String) {
                 model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
                 model.connecting = AppModel.Connecting(demoStep = name)
             }
-            "deviceParts", "light", "button", "deviceBook" -> {
+            "deviceParts", "light", "button" -> {
                 model.demoSet(signedIn = true, contacts = people, devices = allDevices, tab = AppModel.Tab.Toys)
                 model.toysPath = listOf("d4") + when (name) {
-                    "light" -> listOf("d4/part/ring"); "button" -> listOf("d4/part/btn"); "deviceBook" -> listOf("d4/book"); else -> emptyList()
+                    "light" -> listOf("d4/part/ring"); "button" -> listOf("d4/part/btn"); else -> emptyList()
                 }
             }
             "toy" -> {

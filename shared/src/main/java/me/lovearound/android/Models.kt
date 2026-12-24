@@ -57,7 +57,6 @@ data class Device(
     /** "phone": a Bluetooth-only toy a phone talks for; else the server does. */
     val link: String? = null,
     val tz: String? = null,
-    val book: DeviceBook? = null,
     /** A socket of it is open now; none for a toy a phone talks for. */
     val online: Boolean? = null,
     val about: DeviceAbout? = null,
@@ -121,35 +120,6 @@ val JsonElement?.asInt: Int?
 val JsonElement?.asText: String? get() = (this as? JsonPrimitive)?.takeIf { it.isString }?.content
 fun JsonElement?.at(key: String): JsonElement? = (this as? JsonObject)?.get(key)?.takeIf { it !is JsonNull }
 private fun JsonElement?.texts(): List<String>? = (this as? JsonArray)?.mapNotNull { it.asText }
-
-/**
- * Whom a device's own list of people shows: everyone, the close ones, or
- * the ones picked. Only a filter of what it sees.
- */
-@Serializable(with = DeviceBookSerializer::class)
-sealed class DeviceBook {
-    data object All : DeviceBook()
-    data object Close : DeviceBook()
-    data class Chosen(val ids: List<String>) : DeviceBook()
-
-    fun toJson(): JsonElement = when (this) {
-        All -> JsonPrimitive("all")
-        Close -> JsonPrimitive("close")
-        is Chosen -> JsonArray(ids.map { JsonPrimitive(it) })
-    }
-
-    companion object {
-        fun from(element: JsonElement): DeviceBook =
-            element.texts()?.let { Chosen(it) } ?: if (element.asText == "close") Close else All
-    }
-}
-
-@OptIn(kotlinx.serialization.ExperimentalSerializationApi::class)
-object DeviceBookSerializer : KSerializer<DeviceBook> {
-    override val descriptor = SerialDescriptor("me.lovearound.DeviceBook", JsonElement.serializer().descriptor)
-    override fun deserialize(decoder: Decoder): DeviceBook = DeviceBook.from((decoder as JsonDecoder).decodeJsonElement())
-    override fun serialize(encoder: Encoder, value: DeviceBook) = (encoder as JsonEncoder).encodeJsonElement(value.toJson())
-}
 
 /** One part of a device: a ring of LEDs, a buzzer, a button. */
 data class DevicePart(

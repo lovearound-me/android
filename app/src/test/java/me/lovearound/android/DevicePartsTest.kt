@@ -65,7 +65,7 @@ class DevicePartsTest {
               {"id":"nokind"},
               {"id":"smell","kind":"scent","settings":["on"]},
               "junk"]},
-            "book":["a","b"],"rev":"r2","applied":"r1","battery":80,
+            "rev":"r2","applied":"r1","battery":80,
             "values":{"ring":{"on":true,"color":"#E86A9A","idle":{"color":"#E86A9A","brightness":10}}}}""")
         val about = d.about!!
         assertEquals("heart-ring 2.1.0", about.modelLine)
@@ -75,7 +75,6 @@ class DevicePartsTest {
         assertEquals(24, about.parts[0].leds)
         assertTrue(about.parts[0].has("color"))
         assertFalse(about.parts[1].has("on"))
-        assertEquals(DeviceBook.Chosen(listOf("a", "b")), d.book)
         assertFalse(d.isApplied)
         assertTrue(d.bluetoothSetup)
         assertFalse(d.throughPhone)
@@ -83,19 +82,8 @@ class DevicePartsTest {
     }
 
     @Test fun aDeviceThatSaysNothingStaysPlain() {
-        val d = device("""{"id":"d","name":"Lamp","kind":"lamp","capabilities":["receive"],"about":null,"book":"close"}""")
+        val d = device("""{"id":"d","name":"Lamp","kind":"lamp","capabilities":["receive"],"about":null}""")
         assertNull(d.about)
-        assertEquals(DeviceBook.Close, d.book)
-        assertEquals(DeviceBook.All, device("""{"id":"d","name":"L","capabilities":[],"book":"all"}""").book)
-        assertNull(device("""{"id":"d","name":"L","capabilities":[]}""").book)
-        // What a newer server may say is not a reason to lose the list.
-        assertEquals(DeviceBook.All, device("""{"id":"d","name":"L","capabilities":[],"book":{"new":1}}""").book)
-    }
-
-    @Test fun bookGoesBackAsTheServerWantsIt() {
-        assertEquals("\"close\"", DeviceBook.Close.toJson().toString())
-        assertEquals("""["a","b"]""", DeviceBook.Chosen(listOf("a", "b")).toJson().toString())
-        assertEquals("""{"book":"all"}""", DeviceChange(book = DeviceBook.All).body().toString())
     }
 
     @Test fun valuesFallBackToThePlatformsDefaults() {

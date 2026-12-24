@@ -16,7 +16,7 @@ enum class DeviceGroup { Apps, Things }
 
 enum class KindIcon { Phone, Watch, Laptop, Monitor, Telegram, Lamp, Board, Chip }
 
-enum class CardSection { Parts, Receive, Who, Book, Does, Name, Link, Token, Check }
+enum class CardSection { Parts, Receive, Who, Does, Name, Link, Token, Check }
 
 /** «Убрать из списка» (it comes back by itself), «Отвязать Telegram», «Отключить». */
 enum class Removal { Hide, Unlink, Disconnect }
@@ -95,7 +95,6 @@ fun sections(device: Device): List<CardSection> {
     return buildList {
         if (about != null && about.shownParts.isNotEmpty()) add(CardSection.Parts)
         add(CardSection.Who)
-        if (device.listsPeople) add(CardSection.Book)
         add(CardSection.Does)
         add(CardSection.Name)
         if (device.bluetoothSetup) add(CardSection.Link)
